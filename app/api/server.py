@@ -38,6 +38,8 @@ try:
         get_historical_activity,
         load_feedback_snapshot,
         save_feedback_snapshot,
+        load_read_state_snapshot,
+        save_read_state_snapshot,
     )
     from app.database.admin_config import is_admin_identity, resolve_effective_role, get_admin_ids
 except ImportError:
@@ -74,6 +76,8 @@ except ImportError:
         get_historical_activity,
         load_feedback_snapshot,
         save_feedback_snapshot,
+        load_read_state_snapshot,
+        save_read_state_snapshot,
     )
     from admin_config import is_admin_identity, resolve_effective_role, get_admin_ids
 import uuid
@@ -199,6 +203,7 @@ async def on_startup_tasks():
     await asyncio.gather(
         asyncio.to_thread(_hydrate_analytics),
         asyncio.to_thread(_hydrate_feedback),
+        asyncio.to_thread(_hydrate_read_state),
     )
     asyncio.create_task(_prewarm_backend_caches())
     asyncio.create_task(run_periodic_cleanup_loop())
@@ -206,7 +211,10 @@ async def on_startup_tasks():
 
 @app.on_event("shutdown")
 async def on_shutdown_tasks():
-    await asyncio.to_thread(_flush_analytics_sync)
+    await asyncio.gather(
+        asyncio.to_thread(_flush_analytics_sync),
+        asyncio.to_thread(_flush_read_state_sync),
+    )
 
 async def run_periodic_cleanup_loop():
     """Фоновый цикл автоочистки устаревших заданий (> 30 дней) каждые 12 часов."""
@@ -500,6 +508,16 @@ def get_db_status():
 @app.get("/api/tasks")
 def get_tasks(request: Request, user_id: int, include_completed: bool = False):
     results = get_tasks_with_details(user_id, include_completed=include_completed)
+    if include_completed and user_id and int(user_id) > 0 and int(user_id) != 12345:
+        read_map = _get_user_read_map(int(user_id))
+        enriched = []
+        for t in results:
+            tc = dict(t)
+            total_c = max(0, int(tc.get("comments_count") or 0))
+            seen_c = max(0, int(read_map.get(int(tc.get("id") or 0), 0)))
+            tc["seen_comments"] = min(total_c, seen_c)
+            enriched.append(tc)
+        results = enriched
     body = json.dumps(results, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
     etag = f'"{hashlib.md5(body).hexdigest()}"'
     headers = {
@@ -1013,6 +1031,96 @@ def add_batch_links(req: BatchLinksRequest):
         return {"status": "ok", "created": created}
     return {"status": "ok", "created": []}
 
+_READ_STATE_LOCK = threading.Lock()
+_READ_STATE_PERSIST_LOCK = threading.Lock()
+_READ_STATE_LOADED = False
+_READ_STATE_DIRTY = False
+_READ_STATE: Dict[int, Dict[int, int]] = {}
+
+
+def _hydrate_read_state() -> None:
+    global _READ_STATE_LOADED, _READ_STATE
+    snap = load_read_state_snapshot()
+    with _READ_STATE_LOCK:
+        for uid, tmap in (snap or {}).items():
+            cur = _READ_STATE.setdefault(uid, {})
+            for tid, cnt in (tmap or {}).items():
+                cur[tid] = max(cur.get(tid, 0), int(cnt))
+        _READ_STATE_LOADED = True
+
+
+def _ensure_read_state_loaded() -> None:
+    with _READ_STATE_LOCK:
+        if _READ_STATE_LOADED:
+            return
+    _hydrate_read_state()
+
+
+def _snapshot_read_state_locked() -> Dict[int, Dict[int, int]]:
+    return {uid: dict(tmap) for uid, tmap in _READ_STATE.items() if tmap}
+
+
+def _persist_read_state_sync() -> None:
+    global _READ_STATE_DIRTY
+    with _READ_STATE_PERSIST_LOCK:
+        with _READ_STATE_LOCK:
+            snap = _snapshot_read_state_locked()
+        if save_read_state_snapshot(snap):
+            with _READ_STATE_LOCK:
+                _READ_STATE_DIRTY = False
+
+
+def _flush_read_state_sync() -> None:
+    with _READ_STATE_LOCK:
+        if not _READ_STATE_DIRTY:
+            return
+    _persist_read_state_sync()
+
+
+def _get_user_read_map(user_id: int) -> Dict[int, int]:
+    _ensure_read_state_loaded()
+    with _READ_STATE_LOCK:
+        return dict(_READ_STATE.get(int(user_id), {}))
+
+
+def _set_user_task_read(user_id: int, task_id: int, seen_count: int) -> Dict[int, int]:
+    global _READ_STATE_DIRTY
+    _ensure_read_state_loaded()
+    uid = int(user_id)
+    tid = int(task_id)
+    cnt = max(0, int(seen_count or 0))
+    with _READ_STATE_LOCK:
+        cur = _READ_STATE.setdefault(uid, {})
+        cur[tid] = cnt
+        _READ_STATE_DIRTY = True
+        return dict(cur)
+
+
+class CommentReadRequest(BaseModel):
+    user_id: int
+    task_id: int
+    seen_count: int = 0
+
+
+@app.get("/api/comments/read-state")
+def api_get_comment_read_state(user_id: int = 0):
+    """Возвращает сохранённые на сервере счётчики прочитанных комментариев (синхронизация TG/Web/PWA)."""
+    if not user_id or int(user_id) <= 0 or int(user_id) == 12345:
+        return {"status": "ok", "read_map": {}}
+    rmap = _get_user_read_map(int(user_id))
+    return {"status": "ok", "read_map": {str(k): v for k, v in rmap.items()}}
+
+
+@app.post("/api/comments/read")
+async def api_mark_comment_read(req: CommentReadRequest):
+    """Сохраняет факт прочтения обсуждения задания на сервере и в Supabase."""
+    if not req.user_id or int(req.user_id) <= 0 or int(req.user_id) == 12345 or int(req.task_id) <= 0:
+        return {"status": "ok", "saved": False}
+    rmap = _set_user_task_read(req.user_id, req.task_id, req.seen_count)
+    asyncio.create_task(asyncio.to_thread(_persist_read_state_sync))
+    return {"status": "ok", "saved": True, "read_map": {str(k): v for k, v in rmap.items()}}
+
+
 # --- Комментарии к домашним заданиям ---
 class CommentCreate(BaseModel):
     user_id: int
@@ -1026,22 +1134,27 @@ def api_get_task_comments(task_id: int):
     return {"status": "ok", "comments": comments}
 
 @app.post("/api/tasks/{task_id}/comments")
-def api_add_task_comment(task_id: int, data: CommentCreate):
+async def api_add_task_comment(task_id: int, data: CommentCreate):
     txt = (data.text or "").strip()
     if not txt:
         raise HTTPException(status_code=400, detail="Comment text cannot be empty")
     if len(txt) > 2000:
         raise HTTPException(status_code=400, detail="Comment is too long (max 2000 chars)")
 
-    created = add_task_comment(
+    created = await asyncio.to_thread(
+        add_task_comment,
         task_id=task_id,
         user_id=data.user_id,
         text=txt,
         author_name=data.author_name,
-        author_nick=data.author_nick
+        author_nick=data.author_nick,
     )
     if not created:
         raise HTTPException(status_code=500, detail="Failed to save comment")
+    if data.user_id and int(data.user_id) > 0 and int(data.user_id) != 12345:
+        all_c = await asyncio.to_thread(get_task_comments, task_id)
+        _set_user_task_read(data.user_id, task_id, len(all_c))
+        asyncio.create_task(asyncio.to_thread(_persist_read_state_sync))
     return {"status": "ok", "comment": created}
 
 @app.delete("/api/comments/{comment_id}")

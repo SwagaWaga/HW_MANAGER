@@ -222,6 +222,16 @@ def init_db():
     )
     """)
 
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS comment_read_state (
+        user_id INTEGER NOT NULL,
+        task_id INTEGER NOT NULL,
+        seen_count INTEGER NOT NULL DEFAULT 0,
+        updated_at REAL DEFAULT 0,
+        PRIMARY KEY (user_id, task_id)
+    )
+    """)
+
     conn.commit()
     conn.close()
 
@@ -1654,6 +1664,101 @@ def save_feedback_snapshot(snapshot: Dict[str, Any]) -> bool:
             ok_sb = supabase_db.save_feedback_snapshot_supabase(norm)
         except Exception as e:
             logger.warning(f"save_feedback_snapshot supabase note: {e}")
+            ok_sb = False
+
+    return ok_sqlite or ok_sb
+
+
+def load_read_state_snapshot() -> Dict[int, Dict[int, int]]:
+    """Загружает статусы прочитанных комментариев из SQLite и Supabase для синхронизации между устройствами."""
+    out: Dict[int, Dict[int, int]] = {}
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        cur = conn.cursor()
+        cur.execute("SELECT user_id, task_id, seen_count FROM comment_read_state")
+        for r in cur.fetchall():
+            uid, tid, cnt = int(r[0]), int(r[1]), max(0, int(r[2]))
+            if uid > 0 and tid > 0:
+                out.setdefault(uid, {})[tid] = cnt
+        conn.close()
+    except Exception as e:
+        logger.warning(f"load_read_state_snapshot sqlite note: {e}")
+
+    if is_using_supabase():
+        try:
+            sb_raw = supabase_db.load_read_state_snapshot_supabase()
+            users_obj = sb_raw.get("users") if isinstance(sb_raw, dict) else None
+            if isinstance(users_obj, dict):
+                merged: Dict[int, Dict[int, int]] = {}
+                for uid_s, tmap in users_obj.items():
+                    if not str(uid_s).isdigit() or not isinstance(tmap, dict):
+                        continue
+                    uid = int(uid_s)
+                    if uid <= 0:
+                        continue
+                    cleaned: Dict[int, int] = {}
+                    for tid_s, cnt_v in tmap.items():
+                        if not str(tid_s).isdigit():
+                            continue
+                        tid = int(tid_s)
+                        if tid > 0:
+                            cleaned[tid] = max(0, int(cnt_v or 0))
+                    if cleaned:
+                        merged[uid] = cleaned
+                if merged:
+                    return merged
+        except Exception as e:
+            logger.warning(f"load_read_state_snapshot supabase note: {e}")
+    return out
+
+
+def save_read_state_snapshot(state: Dict[int, Dict[int, int]]) -> bool:
+    """Атомарно сохраняет карту прочитанных комментариев в SQLite и постоянный снимок Supabase."""
+    rows_sqlite = []
+    sb_users: Dict[str, Dict[str, int]] = {}
+    now_ts = time.time()
+    for uid, tmap in (state or {}).items():
+        try:
+            u_int = int(uid)
+        except (TypeError, ValueError):
+            continue
+        if u_int <= 0 or not isinstance(tmap, dict):
+            continue
+        str_tmap: Dict[str, int] = {}
+        for tid, cnt in tmap.items():
+            try:
+                t_int = int(tid)
+                c_int = max(0, int(cnt or 0))
+            except (TypeError, ValueError):
+                continue
+            if t_int > 0:
+                rows_sqlite.append((u_int, t_int, c_int, now_ts))
+                str_tmap[str(t_int)] = c_int
+        if str_tmap:
+            sb_users[str(u_int)] = str_tmap
+
+    ok_sqlite = False
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        cur = conn.cursor()
+        cur.execute("DELETE FROM comment_read_state")
+        if rows_sqlite:
+            cur.executemany(
+                "INSERT INTO comment_read_state (user_id, task_id, seen_count, updated_at) VALUES (?, ?, ?, ?)",
+                rows_sqlite,
+            )
+        conn.commit()
+        conn.close()
+        ok_sqlite = True
+    except Exception as e:
+        logger.warning(f"save_read_state_snapshot sqlite note: {e}")
+
+    ok_sb = True
+    if is_using_supabase():
+        try:
+            ok_sb = supabase_db.save_read_state_snapshot_supabase(sb_users)
+        except Exception as e:
+            logger.warning(f"save_read_state_snapshot supabase note: {e}")
             ok_sb = False
 
     return ok_sqlite or ok_sb

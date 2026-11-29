@@ -332,7 +332,7 @@ def _get_cached_feed_and_completions(
                             needed_uids.add(r["user_id"])
                     for r in mats_rows:
                         cap = r.get("caption") or ""
-                        if not cap.startswith(("[COMMENT]", "[ANALYTICS", "[FEEDBACK")) and r.get("uploader_id") and r["uploader_id"] not in users_map:
+                        if not cap.startswith(("[COMMENT]", "[ANALYTICS", "[FEEDBACK", "[READ_STATE")) and r.get("uploader_id") and r["uploader_id"] not in users_map:
                             needed_uids.add(r["uploader_id"])
                     if needed_uids:
                         try:
@@ -954,7 +954,7 @@ def get_leaderboard(class_name: str = "10-А", force_refresh: bool = False) -> L
         t_counts = Counter(t["user_id"] for t in (tasks_res.data or []) if t.get("user_id"))
         m_counts = Counter(
             m["uploader_id"] for m in (materials_res.data or [])
-            if m.get("uploader_id") and not str(m.get("caption") or "").startswith(("[ANALYTICS", "[FEEDBACK"))
+            if m.get("uploader_id") and not str(m.get("caption") or "").startswith(("[ANALYTICS", "[FEEDBACK", "[READ_STATE"))
         )
         c_counts = Counter(c["user_id"] for c in (comps_res.data or []) if c.get("user_id"))
 
@@ -1391,6 +1391,7 @@ def delete_task_comment(comment_id: Any, user_id: int = 0) -> bool:
 
 ANALYTICS_SNAPSHOT_CAPTION = "[ANALYTICS_SNAPSHOT]"
 FEEDBACK_SNAPSHOT_CAPTION = "[FEEDBACK_SNAPSHOT]"
+READ_STATE_SNAPSHOT_CAPTION = "[READ_STATE_SNAPSHOT]"
 _SNAPSHOT_ROW_LOCK = threading.Lock()
 _SNAPSHOT_ROW_IDS: Dict[str, Optional[int]] = {}
 
@@ -1592,6 +1593,22 @@ def clear_feedback_snapshot_supabase() -> None:
     _delete_material_json_row(FEEDBACK_SNAPSHOT_CAPTION)
 
 
+def load_read_state_snapshot_supabase() -> Optional[Dict[str, Any]]:
+    """Загружает карту прочитанных комментариев пользователей из Supabase (синхронизация между TG, Web и PWA)."""
+    return _load_material_json_row(READ_STATE_SNAPSHOT_CAPTION)
+
+
+def save_read_state_snapshot_supabase(users_read_map: Dict[str, Dict[str, int]]) -> bool:
+    """Сохраняет карту прочитанных комментариев в Supabase для синхронизации между устройствами."""
+    payload = {
+        "v": 1,
+        "saved_at": time.time(),
+        "users": users_read_map,
+    }
+    raw_str = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return _save_material_json_row(READ_STATE_SNAPSHOT_CAPTION, raw_str)
+
+
 def get_supabase_historical_activity(limit: int = 250) -> Dict[str, Any]:
     """Восстанавливает реальную историю действий из постоянных таблиц Supabase (users, tasks, completions, materials)."""
     client = get_supabase_client()
@@ -1647,7 +1664,7 @@ def get_supabase_historical_activity(limit: int = 250) -> Dict[str, Any]:
 
         for m in mats_rows:
             cap = str(m.get("caption") or "")
-            if cap.startswith(("[ANALYTICS", "[FEEDBACK")):
+            if cap.startswith(("[ANALYTICS", "[FEEDBACK", "[READ_STATE")):
                 continue
             ts = _parse_iso_to_epoch(m.get("created_at"))
             subj = task_subj_by_id.get(int(m.get("task_id") or 0), "Д/З")

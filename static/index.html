@@ -4272,6 +4272,9 @@
     let tasksByDateMap = new Map();
 
     let _readCommentsCache = null;
+    const _pendingReadSyncAt = {};
+    let _lastServerReadSyncMs = 0;
+    let _readStateSyncInFlight = false;
 
     function _readCommentsStorageKey() {
       return `hw_read_comments_v1_${userId || 0}`;
@@ -4305,13 +4308,100 @@
       return Math.max(0, total - seen);
     }
 
-    function markTaskCommentsRead(taskId, count) {
+    function markTaskCommentsRead(taskId, count, syncToServer = true) {
       if (!taskId) return;
       const map = getReadCommentsMap();
       const nextSeen = Math.max(0, Number(count) || 0);
-      if (Number(map[String(taskId)] ?? -1) === nextSeen) return;
-      map[String(taskId)] = nextSeen;
-      saveReadCommentsMap(map);
+      const changed = Number(map[String(taskId)] ?? -1) !== nextSeen;
+      if (changed) {
+        map[String(taskId)] = nextSeen;
+        saveReadCommentsMap(map);
+      }
+      if (syncToServer && userId && Number(userId) > 0 && Number(userId) !== 12345) {
+        _pendingReadSyncAt[String(taskId)] = Date.now();
+        fetch('/api/comments/read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          keepalive: true,
+          body: JSON.stringify({
+            user_id: Number(userId),
+            task_id: Number(taskId),
+            seen_count: nextSeen
+          })
+        }).catch(() => {});
+      }
+    }
+
+    function mergeServerReadStateFromTasks(tasks) {
+      if (!Array.isArray(tasks) || !userId || Number(userId) <= 0 || Number(userId) === 12345) return false;
+      const map = getReadCommentsMap();
+      const now = Date.now();
+      let changed = false;
+      for (const t of tasks) {
+        if (!t || !t.id || typeof t.seen_comments !== 'number') continue;
+        const k = String(t.id);
+        if ((now - (_pendingReadSyncAt[k] || 0)) < 5000) continue;
+        const srvSeen = Math.max(0, Number(t.seen_comments) || 0);
+        if (Number(map[k] ?? -1) !== srvSeen) {
+          map[k] = srvSeen;
+          changed = true;
+        }
+      }
+      if (changed) saveReadCommentsMap(map);
+      return changed;
+    }
+
+    function _applyServerReadMap(readMap) {
+      if (!readMap || typeof readMap !== 'object') return false;
+      const map = getReadCommentsMap();
+      const now = Date.now();
+      let changed = false;
+      for (const [k, rawVal] of Object.entries(readMap)) {
+        if ((now - (_pendingReadSyncAt[k] || 0)) < 5000) continue;
+        const srvSeen = Math.max(0, Number(rawVal) || 0);
+        if (Number(map[k] ?? -1) !== srvSeen) {
+          map[k] = srvSeen;
+          changed = true;
+        }
+      }
+      // Если на другом устройстве прочитано больше 0, а локально было неактуально — поддерживаем и сброс
+      for (const t of (allTasks || [])) {
+        const k = String(t.id);
+        if (!(k in readMap) && (now - (_pendingReadSyncAt[k] || 0)) >= 5000 && Number(map[k] || 0) > 0 && typeof t.seen_comments === 'number') {
+          map[k] = Math.max(0, Number(t.seen_comments) || 0);
+          changed = true;
+        }
+      }
+      if (changed) {
+        saveReadCommentsMap(map);
+        updateDiscussionsBadge();
+        renderTasks();
+        if (!document.getElementById('discussions-modal')?.classList.contains('hidden')) {
+          renderDiscussionsModalList();
+        }
+      }
+      return changed;
+    }
+
+    async function syncCommentReadStateFromServer(force = false) {
+      const uid = Number(userId) || 0;
+      if (!uid || uid === 12345 || document.hidden || navigator.onLine === false) return;
+      if (_readStateSyncInFlight) return;
+      const now = Date.now();
+      if (!force && (now - _lastServerReadSyncMs) < 5000) return;
+      _readStateSyncInFlight = true;
+      _lastServerReadSyncMs = now;
+      try {
+        const res = await fetch(`/api/comments/read-state?user_id=${encodeURIComponent(uid)}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        if (data && data.read_map) {
+          _applyServerReadMap(data.read_map);
+        }
+      } catch (e) {
+      } finally {
+        _readStateSyncInFlight = false;
+      }
     }
 
     function syncReadCommentsWithTasks(tasks) {
@@ -4818,7 +4908,7 @@
     // РЕНДЕР КАРТОЧЕК С ПОЛНЫМ УСТРАНЕНИЕМ ВЫПИРАНИЯ ТЕКСТА
     // ========================================================
     // Форматирование даты в понятный дружелюбный вид (без сырых ISO строк)
-    function formatCardDueDate(dueDateStr, todayStr, tomorrowStr) {
+    function formatCardDueDate(dueDateStr, todayStr, tomorrowStr, isCompleted = false) {
       if (!dueDateStr) return { text: '', textColor: 'text-slate-400', badgeColor: '', badgeBg: '' };
       
       const parts = dueDateStr.split('-');
@@ -4828,6 +4918,19 @@
         const day = parseInt(parts[2], 10);
         const month = months[parseInt(parts[1], 10) - 1] || '';
         dateFormatted = `${day} ${month}`;
+      }
+
+      if (isCompleted) {
+        const doneLabel = dueDateStr === todayStr
+          ? `сегодня · ${dateFormatted}`
+          : (dueDateStr === tomorrowStr ? `на завтра · ${dateFormatted}` : dateFormatted);
+        return {
+          text: doneLabel,
+          textColor: 'text-slate-400 dark:text-sky-100/55',
+          badgeColor: 'text-emerald-700 dark:text-emerald-300',
+          badgeBg: 'bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/20',
+          dot: 'bg-emerald-400'
+        };
       }
 
       if (dueDateStr < todayStr) {
@@ -4883,8 +4986,8 @@
     function renderTaskCardHTML(t, todayStr, tomorrowStr) {
       const safeSubject = escapeHtml(t.subject || 'Предмет');
       const safeDesc = escapeHtml(t.description || '');
-      const dueDateInfo = formatCardDueDate(t.due_date, todayStr, tomorrowStr);
       const isDone = Boolean(t.completed);
+      const dueDateInfo = formatCardDueDate(t.due_date, todayStr, tomorrowStr, isDone);
 
       const style = subjectStyles[t.subject] || {
         icon: ICONS.note,
@@ -6041,7 +6144,7 @@
         const isDone = Boolean(t.completed);
         const cnt = Number(t.comments_count) || 0;
         const unread = getUnreadCommentsForTask(t);
-        const dueInfo = formatCardDueDate(t.due_date, todayStr, tomorrowStr);
+        const dueInfo = formatCardDueDate(t.due_date, todayStr, tomorrowStr, isDone);
         const style = subjectStyles[t.subject] || {};
         const dotClass = (style.border || 'border-l-slate-400').replace('border-l-', 'bg-');
 
@@ -7304,8 +7407,10 @@
           localStorage.setItem(`tasks_cache_${userId}`, freshJson);
         } catch (e) {}
 
-        // Пропускаем лишний перерендер при первом запуске, если список не изменился
-        if (isInitialSync && freshJson === bootCachedTasksJson) {
+        const readChanged = mergeServerReadStateFromTasks(freshTasks);
+
+        // Пропускаем лишний перерендер при первом запуске, если список и прочитанность не изменились
+        if (isInitialSync && freshJson === bootCachedTasksJson && !readChanged) {
           bootCachedTasksJson = '';
           return;
         }
@@ -10898,6 +11003,22 @@
 
     // Инициализация сводки расписания и запуск фоновых эффектов без задержек
     updateScheduleQuickSummary();
+    let _lastTasksResumeSyncMs = Date.now();
+    const syncAppOnResume = () => {
+      if (document.hidden) return;
+      syncCommentReadStateFromServer(false);
+      const now = Date.now();
+      if ((now - _lastTasksResumeSyncMs) >= 15000 && typeof loadTasks === 'function') {
+        _lastTasksResumeSyncMs = now;
+        loadTasks({ initial: true });
+      }
+    };
+    document.addEventListener('visibilitychange', syncAppOnResume, { passive: true });
+    window.addEventListener('focus', syncAppOnResume, { passive: true });
+    setInterval(() => {
+      if (!document.hidden) syncCommentReadStateFromServer(false);
+    }, 30000);
+
     const runPostPaintTasks = () => {
       initAutumnLeavesEngine();
       loadLeaderboard();
