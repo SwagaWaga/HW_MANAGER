@@ -21,6 +21,7 @@ try:
     from app.database.db import (
         init_db,
         upsert_user,
+        get_user,
         get_pending_tasks,
         add_task,
         mark_task_done,
@@ -44,10 +45,12 @@ try:
         get_class_tasks_for_date,
         get_upcoming_tasks_for_subject
     )
+    from app.database.admin_config import is_admin_identity
 except ImportError:
     from db import (
         init_db,
         upsert_user,
+        get_user,
         get_pending_tasks,
         add_task,
         mark_task_done,
@@ -71,6 +74,7 @@ except ImportError:
         get_class_tasks_for_date,
         get_upcoming_tasks_for_subject
     )
+    from admin_config import is_admin_identity
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 logging.basicConfig(level=logging.INFO)
@@ -2294,6 +2298,25 @@ async def handle_remind_group(message: Message, command: CommandObject = None):
     )
     await safe_reply(message, text)
 
+def _is_bot_admin(user) -> bool:
+    if not user or not getattr(user, "id", None):
+        return False
+    uname = getattr(user, "username", None)
+    if is_admin_identity(user_id=user.id, telegram_nick=uname):
+        return True
+    try:
+        db_user = get_user(int(user.id))
+        if isinstance(db_user, dict):
+            return is_admin_identity(
+                user_id=user.id,
+                telegram_nick=uname or db_user.get("telegram_nick"),
+                role=db_user.get("role"),
+            )
+    except Exception:
+        pass
+    return False
+
+
 @dp.message(Command("notify_all", "broadcast_reminders"))
 async def handle_notify_all(message: Message, command: CommandObject = None):
     """
@@ -2301,6 +2324,9 @@ async def handle_notify_all(message: Message, command: CommandObject = None):
     Supports optional hour argument: /notify_all 8, /notify_all 16, /notify_all 18
     """
     record_user_activity(message.from_user)
+    if not _is_bot_admin(message.from_user):
+        await safe_reply(message, "⛔ Эта команда доступна только администратору.")
+        return
     target_hour = None
     if command and command.args:
         arg = command.args.strip().lower()
@@ -2487,6 +2513,9 @@ async def handle_weekly_command(message: Message):
 @dp.message(Command("broadcast_weekly", "notify_week"))
 async def handle_broadcast_weekly(message: Message):
     record_user_activity(message.from_user)
+    if not _is_bot_admin(message.from_user):
+        await safe_reply(message, "⛔ Эта команда доступна только администратору.")
+        return
     await safe_reply(message, "🔄 Запуск рассылки недельного дайджеста...")
     await send_weekly_reminder()
     await safe_reply(message, "✅ Рассылка недельного дайджеста завершена!")
@@ -2503,7 +2532,13 @@ async def handle_add(message: Message, command: CommandObject):
         await safe_reply(message, "Использование: /add <предмет> <ГГГГ-ММ-ДД> <описание>")
         return
 
-    subject, due_date, description = args[0], args[1], args[2]
+    subject = args[0].strip()[:50]
+    due_date = args[1].strip()
+    description = args[2].strip()[:1500]
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", due_date):
+        await safe_reply(message, "❌ Неверный формат даты. Используйте <code>ГГГГ-ММ-ДД</code> (например: <code>2026-12-01</code>).")
+        return
+
     user = message.from_user
     nick = f"@{user.username}" if user.username else (user.first_name or "Ученик")
     full_name = f"{user.first_name or ''} {user.last_name or ''}".strip()
@@ -2516,7 +2551,7 @@ async def handle_add(message: Message, command: CommandObject):
 
     await safe_reply(
         message,
-        f"✅ Добавлено #{task_id}: [{subject}] {description} (Дедлайн: {due_date})",
+        f"✅ Добавлено #{task_id}: [{html.escape(subject)}] {html.escape(description)} (Дедлайн: {html.escape(due_date)})",
         reply_markup=keyboard
     )
 
@@ -2618,6 +2653,9 @@ async def handle_help(message: Message):
 async def cmd_cleanup(message: Message):
     """Ручная очистка заданий старше 30 дней."""
     record_user_activity(message.from_user)
+    if not _is_bot_admin(message.from_user):
+        await safe_reply(message, "⛔ Эта команда доступна только администратору.")
+        return
     deleted = cleanup_old_tasks(days=30)
     await message.answer(
         f"🧹 <b>Очистка устаревших заданий завершена!</b>\n\n"

@@ -477,6 +477,37 @@ def unmark_task_done(task_id: int, user_id: int) -> bool:
         logger.error(f"Error in Supabase unmark_task_done: {e}")
         return False
 
+_INTERNAL_MATERIAL_PREFIXES = (
+    "[ANALYTICS_SNAPSHOT]",
+    "[FEEDBACK_SNAPSHOT]",
+    "[READ_STATE_SNAPSHOT]",
+)
+
+
+def _authorize_task_actor(task: Dict[str, Any], user_id: Optional[int], action_verb: str) -> tuple[bool, int, str]:
+    """Fail-closed проверка прав автора/админа над заданием (защита от user_id=0/None IDOR)."""
+    try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        uid = 0
+    if uid <= 0:
+        return False, 0, f"{action_verb} задание может только авторизованный пользователь"
+
+    if _is_acting_admin(uid):
+        return True, uid, ""
+
+    task_author = task.get("user_id")
+    try:
+        author_uid = int(task_author) if task_author is not None else 0
+    except (TypeError, ValueError):
+        author_uid = 0
+
+    if author_uid <= 0 or author_uid != uid:
+        author_nick = task.get("author_nick") or (f"ID {author_uid}" if author_uid > 0 else "Администратор")
+        return False, uid, f"{action_verb} задание может только автор, который его опубликовал ({author_nick})"
+    return True, uid, ""
+
+
 def update_task(task_id: int, subject: str, description: str, due_date: str, user_id: Optional[int] = None, editor_name: Optional[str] = None) -> tuple[bool, str]:
     client = get_supabase_client()
     if not client:
@@ -486,11 +517,9 @@ def update_task(task_id: int, subject: str, description: str, due_date: str, use
     if not task:
         return False, "Задание не найдено"
 
-    # Проверка авторства: изменять может автор задания или администратор
-    task_author = task.get("user_id")
-    if user_id and task_author and int(task_author) != int(user_id) and not _is_acting_admin(user_id):
-        author_nick = task.get("author_nick") or f"ID {task_author}"
-        return False, f"Изменять задание может только автор, который его опубликовал ({author_nick})"
+    allowed, uid, err_msg = _authorize_task_actor(task, user_id, "Изменять")
+    if not allowed:
+        return False, err_msg
 
     import datetime
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -501,7 +530,7 @@ def update_task(task_id: int, subject: str, description: str, due_date: str, use
             "subject": subject,
             "description": description,
             "due_date": due_date,
-            "last_edited_by": user_id,
+            "last_edited_by": uid,
             "last_edited_by_name": clean_editor_name,
             "last_edited_at": now_str
         }
@@ -518,7 +547,7 @@ def update_task(task_id: int, subject: str, description: str, due_date: str, use
         return True, "Задание успешно обновлено"
     except Exception as e:
         logger.error(f"Error in Supabase update_task: {e}")
-        return False, str(e)
+        return False, "Не удалось обновить задание"
 
 def delete_task(task_id: int, user_id: Optional[int] = None) -> tuple[bool, str]:
     client = get_supabase_client()
@@ -527,13 +556,17 @@ def delete_task(task_id: int, user_id: Optional[int] = None) -> tuple[bool, str]
 
     task = get_task_by_id(task_id)
     if not task:
+        try:
+            uid_chk = int(user_id or 0)
+        except (TypeError, ValueError):
+            uid_chk = 0
+        if uid_chk <= 0:
+            return False, "Требуется авторизация пользователя"
         return True, "Задание уже удалено"
 
-    # Проверка авторства: удалять может автор задания или администратор
-    task_author = task.get("user_id")
-    if user_id and task_author and int(task_author) != int(user_id) and not _is_acting_admin(user_id):
-        author_nick = task.get("author_nick") or f"ID {task_author}"
-        return False, f"Удалять задание может только автор, который его опубликовал ({author_nick})"
+    allowed, _, err_msg = _authorize_task_actor(task, user_id, "Удалять")
+    if not allowed:
+        return False, err_msg
 
     try:
         # Сначала очищаем связанные записи
@@ -551,14 +584,39 @@ def delete_task(task_id: int, user_id: Optional[int] = None) -> tuple[bool, str]
         return True, "Задание удалено"
     except Exception as e:
         logger.error(f"Error in Supabase delete_task: {e}")
-        return False, str(e)
+        return False, "Не удалось удалить задание"
 
-def delete_material(material_id: int) -> bool:
+def delete_material(material_id: int, user_id: Optional[int] = None) -> bool:
     client = get_supabase_client()
     if not client:
         return False
 
     try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        uid = 0
+    if uid <= 0:
+        logger.warning(f"Unauthenticated material deletion attempt for material {material_id}")
+        return False
+
+    try:
+        mat = get_material_by_id(material_id)
+        if not mat:
+            return False
+        cap = str(mat.get("caption") or "")
+        if cap.startswith(_INTERNAL_MATERIAL_PREFIXES) or cap.startswith("[COMMENT]"):
+            logger.warning(f"Protected row deletion attempt (material {material_id}) by user {uid}")
+            return False
+
+        if not _is_acting_admin(uid):
+            uploader_id = int(mat.get("uploader_id") or 0)
+            if uploader_id != uid:
+                task = get_task_by_id(int(mat.get("task_id") or 0))
+                task_author = int(task.get("user_id") or 0) if isinstance(task, dict) else 0
+                if task_author <= 0 or task_author != uid:
+                    logger.warning(f"Unauthorized material deletion attempt ({material_id}) by user {uid}")
+                    return False
+
         client.table("task_materials").delete().eq("id", material_id).execute()
         invalidate_feed_cache()
         return True
@@ -1375,12 +1433,23 @@ def delete_task_comment(comment_id: Any, user_id: int = 0) -> bool:
         if isinstance(comment_id, dict):
             comment_id = comment_id.get("id", 0)
         comment_id = int(comment_id)
-        if user_id > 0:
-            if not _is_acting_admin(user_id):
-                chk = client.table("task_materials").select("uploader_id").eq("id", comment_id).limit(1).execute()
-                if not chk.data or chk.data[0].get("uploader_id") != user_id:
-                    logger.warning(f"Unauthorized comment deletion attempt by user {user_id}")
-                    return False
+        uid = int(user_id or 0)
+        if comment_id <= 0 or uid <= 0:
+            logger.warning(f"Unauthenticated comment deletion attempt (comment={comment_id}, user={uid})")
+            return False
+
+        chk = client.table("task_materials").select("id, caption, uploader_id").eq("id", comment_id).limit(1).execute()
+        if not chk.data:
+            return False
+        row = chk.data[0]
+        if not str(row.get("caption") or "").startswith("[COMMENT]"):
+            logger.warning(f"Blocked non-comment row deletion via comments API (id={comment_id}, user={uid})")
+            return False
+
+        if not _is_acting_admin(uid) and int(row.get("uploader_id") or 0) != uid:
+            logger.warning(f"Unauthorized comment deletion attempt by user {uid}")
+            return False
+
         client.table("task_materials").delete().eq("id", comment_id).execute()
         invalidate_feed_cache()
         return True

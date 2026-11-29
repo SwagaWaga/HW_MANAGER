@@ -1,15 +1,16 @@
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
-from fastapi.responses import FileResponse, Response, RedirectResponse
+from fastapi.responses import FileResponse, Response, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 try:
     from app.database.db import (
         mark_task_done,
         unmark_task_done,
         get_pending_tasks,
         get_tasks_with_details,
+        get_task_by_id,
         add_task,
         update_task,
         delete_task,
@@ -48,6 +49,7 @@ except ImportError:
         unmark_task_done,
         get_pending_tasks,
         get_tasks_with_details,
+        get_task_by_id,
         add_task,
         update_task,
         delete_task,
@@ -98,7 +100,7 @@ import base64
 import hashlib
 import asyncio
 import logging
-from urllib.parse import quote, parse_qsl
+from urllib.parse import quote, parse_qsl, urlsplit
 import httpx
 from dotenv import load_dotenv
 
@@ -110,12 +112,53 @@ app = FastAPI()
 # Сжимает HTML/JSON ответы в ~5-6 раз (изображения/видео уже исключены по умолчанию)
 app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=6)
 
+_SAFE_UPLOAD_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+
+
+def _is_trusted_origin(origin_val: str, host_header: str) -> bool:
+    """Разрешает запросы со своего домена, localhost (dev) и официальных клиентов Telegram."""
+    try:
+        parsed = urlsplit(origin_val.strip())
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    origin_host = (parsed.hostname or "").lower()
+    req_host = (host_header or "").split(":", 1)[0].strip().lower()
+    if req_host and origin_host == req_host:
+        return True
+    if origin_host in ("localhost", "127.0.0.1") and req_host in ("localhost", "127.0.0.1", ""):
+        return True
+    if origin_host in ("web.telegram.org", "telegram.org", "t.me") or origin_host.endswith(".telegram.org"):
+        return True
+    return False
+
+
 @app.middleware("http")
 async def add_static_cache_headers(request: Request, call_next):
+    # Базовая защита от cross-site CSRF без поломки Telegram WebApp и PWA
+    if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+        origin = (request.headers.get("origin") or "").strip()
+        if origin and origin.lower() != "null":
+            if not _is_trusted_origin(origin, request.headers.get("host") or ""):
+                return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked"})
+
     response = await call_next(request)
     path = request.url.path
+
+    # Защитные заголовки (без X-Frame-Options, чтобы Telegram Mini App iframe не ломался)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), payment=(), usb=()")
+
     if path.startswith("/static/") and response.status_code == 200 and "cache-control" not in response.headers:
         response.headers["Cache-Control"] = "public, max-age=86400"
+    elif path.startswith("/uploads/") and response.status_code == 200:
+        ext_lower = os.path.splitext(path.lower())[1]
+        if ext_lower not in _SAFE_UPLOAD_IMAGE_EXTS:
+            # Никогда не выполняем HTML/JS/XML из /uploads/ на origin — только скачивание в sandbox
+            response.headers["Content-Disposition"] = "attachment"
+            response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
     return response
 
 _root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -234,11 +277,16 @@ _MATERIAL_THUMB_CACHE: Dict[tuple, Dict[str, Any]] = {}
 
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_DOCUMENTS_PER_UPLOAD = 5
+MAX_PHOTOS_PER_UPLOAD = 10
+MAX_PHOTO_BYTES = 15 * 1024 * 1024  # 15 MB per photo before compression
+MAX_ANALYTICS_BODY_BYTES = 64 * 1024  # 64 KB telemetry batch cap
 
 _BLOCKED_FILE_EXTS = {
     ".exe", ".bat", ".cmd", ".com", ".msi", ".sh", ".vbs", ".vbe",
     ".jse", ".wsf", ".wsh", ".ps1", ".scr", ".dll", ".pif", ".apk",
-    ".jar", ".cpl", ".hta", ".reg",
+    ".jar", ".cpl", ".hta", ".reg", ".svg", ".svgz", ".lnk", ".url",
+    ".inf", ".scf", ".iso", ".img", ".dmg", ".pkg", ".deb", ".rpm",
+    ".appimage",
 }
 
 _INLINE_SAFE_MIMES = {
@@ -386,13 +434,13 @@ def optimize_image_bytes(image_bytes: bytes, max_dim: int = 1600, quality: int =
     """
     Интеллектуальная оптимизация и сжатие загружаемых фото:
     - Автоматически выравнивает ориентацию по EXIF смартфонов (устраняет перевернутые фото).
+    - Защищает память от image decompression bombs (MAX_IMAGE_PIXELS = 40M).
     - Уменьшает гигантские снимки смартфонов (4000px -> до 1600px по длинной стороне).
-    - Сохраняет в прогрессивный JPEG с качеством 80% (идеальная четкость формул и рукописного текста при весе ~120-250 КБ).
-    - Экономит до 90% диска и трафика Supabase.
+    - Сохраняет в прогрессивный JPEG с качеством 80%.
     """
     try:
         from PIL import Image, ImageOps, ImageFile
-        import io
+        Image.MAX_IMAGE_PIXELS = 40_000_000
         ImageFile.LOAD_TRUNCATED_IMAGES = True
         with Image.open(io.BytesIO(image_bytes)) as img:
             img = ImageOps.exif_transpose(img)
@@ -410,8 +458,206 @@ def optimize_image_bytes(image_bytes: bytes, max_dim: int = 1600, quality: int =
             img.save(buf, format="JPEG", quality=quality, optimize=True)
             return buf.getvalue(), "image/jpeg"
     except Exception as e:
-        print(f"Image optimization note: {e}")
+        logger.warning(f"Image optimization note: {e}")
         return image_bytes, _detect_mime_from_bytes(image_bytes)
+
+
+def _is_valid_image_upload(raw_bytes: bytes) -> bool:
+    """Проверяет, что загруженный файл действительно является корректным изображением без bomb-размера."""
+    if not raw_bytes:
+        return False
+    try:
+        from PIL import Image
+        Image.MAX_IMAGE_PIXELS = 40_000_000
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            w, h = img.size
+            if w <= 0 or h <= 0 or (w * h) > 40_000_000:
+                return False
+            img.verify()
+        return True
+    except Exception:
+        return False
+
+
+_SECURITY_RATE_LOCK = threading.Lock()
+_SECURITY_RATE_BUCKETS: Dict[str, Dict[str, deque]] = {
+    "write": {},
+    "upload": {},
+    "sync": {},
+    "send_chat": {},
+    "admin_fail": {},
+}
+_FORBIDDEN_URL_SCHEMES = ("javascript:", "vbscript:", "data:", "file:", "about:", "blob:")
+_INTERNAL_MATERIAL_PREFIXES = (
+    "[ANALYTICS_SNAPSHOT]",
+    "[FEEDBACK_SNAPSHOT]",
+    "[READ_STATE_SNAPSHOT]",
+    "[COMMENT]",
+)
+
+
+def _enforce_ip_rate_limit(bucket_name: str, request: Request, limit: int, window_sec: float = 300.0) -> None:
+    ip_digest = _get_client_ip_digest(request)
+    now = time.time()
+    buckets = _SECURITY_RATE_BUCKETS.setdefault(bucket_name, {})
+    with _SECURITY_RATE_LOCK:
+        allowed, retry_after = _check_sliding_window(buckets, ip_digest, window_sec, limit, now, record=True)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Слишком много запросов. Подождите немного и попробуйте снова.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _validate_safe_external_url(raw_url: str, *, auto_https: bool = True, raise_on_error: bool = True) -> str:
+    """Разрешает только корректные внешние http/https ссылки (защита от javascript:/data:/CRLF инъекций)."""
+    s = (raw_url or "").strip()
+    if not s or len(s) > 1500 or any(ord(ch) < 32 or ord(ch) == 127 for ch in s):
+        if raise_on_error:
+            raise HTTPException(status_code=400, detail="Некорректная ссылка")
+        return ""
+    low = s.lower().lstrip()
+    if low.startswith(_FORBIDDEN_URL_SCHEMES):
+        if raise_on_error:
+            raise HTTPException(status_code=400, detail="Запрещённый протокол ссылки")
+        return ""
+    if auto_https and not low.startswith(("http://", "https://")):
+        # Отклоняем прочие схемы вроде ftp://, tel:, intent: перед добавлением https://
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", s):
+            if raise_on_error:
+                raise HTTPException(status_code=400, detail="Разрешены только http:// и https:// ссылки")
+            return ""
+        s = "https://" + s
+    try:
+        parsed = urlsplit(s)
+    except Exception:
+        if raise_on_error:
+            raise HTTPException(status_code=400, detail="Некорректный URL")
+        return ""
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in ("http", "https") or not parsed.netloc or not host:
+        if raise_on_error:
+            raise HTTPException(status_code=400, detail="Разрешены только http:// и https:// ссылки")
+        return ""
+    if "." not in host and host != "localhost":
+        if raise_on_error:
+            raise HTTPException(status_code=400, detail="Укажите полный адрес сайта")
+        return ""
+    return s
+
+
+def _extract_verified_tg_user_id(raw_init_data: Optional[str]) -> Optional[int]:
+    """Проверяет Telegram WebApp initData (HMAC-SHA256 по BOT_TOKEN) и возвращает telegram user_id."""
+    raw = (raw_init_data or "").strip()
+    bot_token = (os.getenv("BOT_TOKEN") or "").strip()
+    if not raw or not bot_token:
+        return None
+    try:
+        pairs = parse_qsl(raw, keep_blank_values=True)
+        data_map: Dict[str, str] = {}
+        recv_hash = ""
+        for k, v in pairs:
+            if k == "hash":
+                recv_hash = v
+            else:
+                data_map[k] = v
+        if not recv_hash or not data_map:
+            return None
+
+        check_str = "\n".join(f"{k}={data_map[k]}" for k in sorted(data_map.keys()))
+        secret_key = hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
+        calc_hash = hmac.new(secret_key, check_str.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(calc_hash, recv_hash):
+            return None
+
+        auth_date = int(data_map.get("auth_date") or 0)
+        now = time.time()
+        if auth_date <= 0 or (now - auth_date) > 86400 or (auth_date - now) > 120:
+            return None
+
+        user_raw = data_map.get("user") or ""
+        user_obj = json.loads(user_raw) if user_raw else {}
+        uid = int(user_obj.get("id") or 0)
+        return uid if uid > 0 else None
+    except Exception:
+        return None
+
+
+def _has_verified_tg_header(request: Optional[Request], expected_user_id: int) -> bool:
+    if not request or expected_user_id <= 0:
+        return False
+    raw_hdr = (request.headers.get("x-telegram-init-data") or "").strip()
+    if not raw_hdr:
+        return False
+    verified_uid = _extract_verified_tg_user_id(raw_hdr)
+    return bool(verified_uid and verified_uid == int(expected_user_id))
+
+
+def _assert_actor_matches_header(
+    request: Optional[Request],
+    claimed_user_id: Optional[int],
+    *,
+    require_positive: bool = True,
+) -> int:
+    try:
+        uid = int(claimed_user_id or 0)
+    except (TypeError, ValueError):
+        uid = 0
+
+    raw_hdr = (request.headers.get("x-telegram-init-data") or "").strip() if request else ""
+    if raw_hdr:
+        verified_uid = _extract_verified_tg_user_id(raw_hdr)
+        if not verified_uid:
+            raise HTTPException(status_code=403, detail="Недействительная подпись Telegram сессии")
+        if uid > 0 and verified_uid != uid:
+            raise HTTPException(status_code=403, detail="Несовпадение Telegram-пользователя")
+        if uid <= 0:
+            uid = verified_uid
+
+    if require_positive and uid <= 0:
+        raise HTTPException(status_code=401, detail="Требуется авторизация пользователя")
+    return uid
+
+
+def _authorize_task_edit_access(task: Dict[str, Any], uid: int) -> None:
+    if _is_admin_user(uid):
+        return
+    try:
+        task_author = int(task.get("user_id") or 0)
+    except (TypeError, ValueError):
+        task_author = 0
+    if task_author <= 0 or task_author != uid:
+        author_nick = task.get("author_nick") or (f"ID {task_author}" if task_author > 0 else "Администратор")
+        raise HTTPException(status_code=403, detail=f"Изменять материалы задания может только автор ({author_nick})")
+
+
+def _assert_admin_request(
+    request: Request,
+    *,
+    user_id: Optional[int] = 0,
+    admin_secret: Optional[str] = None,
+) -> None:
+    ip_digest = _get_client_ip_digest(request)
+    now = time.time()
+    with _SECURITY_RATE_LOCK:
+        allowed, retry_after = _check_sliding_window(
+            _SECURITY_RATE_BUCKETS["admin_fail"], ip_digest, 300.0, 20, now, record=False
+        )
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Слишком много неудачных попыток доступа",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    uid = _assert_actor_matches_header(request, user_id, require_positive=False)
+    hdr_secret = (request.headers.get("x-admin-secret") or "").strip()
+    eff_secret = admin_secret if admin_secret is not None else (hdr_secret or None)
+    if not _is_admin_user(uid, eff_secret):
+        with _SECURITY_RATE_LOCK:
+            _check_sliding_window(_SECURITY_RATE_BUCKETS["admin_fail"], ip_digest, 300.0, 20, now, record=True)
+        raise HTTPException(status_code=403, detail="Admin access required")
 
 def _etag_matches(request: Request, etag: str) -> bool:
     inm = request.headers.get("if-none-match")
@@ -638,6 +884,9 @@ def _get_or_build_thumbnail(material_id: int, cached: Dict[str, Any], prefer_web
 
 def _resolve_material_payload(material_id: int) -> Dict[str, Any]:
     """Извлекает материал из RAM, локального кэша uploads/ или БД (без дублирования логики)."""
+    if material_id <= 0:
+        raise HTTPException(status_code=404, detail="Material not found")
+
     cached = _MATERIAL_CACHE.get(material_id)
 
     if not cached:
@@ -684,14 +933,23 @@ def _resolve_material_payload(material_id: int) -> Dict[str, Any]:
         if not mat:
             raise HTTPException(status_code=404, detail="Material not found")
 
-        cap = mat.get("caption") or ""
-        fid = mat.get("file_id") or ""
+        cap = str(mat.get("caption") or "")
+        if cap.startswith(_INTERNAL_MATERIAL_PREFIXES):
+            raise HTTPException(status_code=404, detail="Material not found")
+
+        fid = str(mat.get("file_id") or "")
         if cap.startswith("[LINK]"):
             raw = cap[6:]
             link_url = raw.split("::", 1)[0].strip() if "::" in raw else raw.strip()
-            return {"redirect_url": link_url}
-        elif fid.startswith(("http://", "https://")):
-            return {"redirect_url": fid}
+            safe_redir = _validate_safe_external_url(link_url, auto_https=False, raise_on_error=False)
+            if not safe_redir:
+                raise HTTPException(status_code=400, detail="Unsafe material URL")
+            return {"redirect_url": safe_redir}
+        elif fid.lower().startswith(("http://", "https://")):
+            safe_redir = _validate_safe_external_url(fid, auto_https=False, raise_on_error=False)
+            if not safe_redir:
+                raise HTTPException(status_code=400, detail="Unsafe material URL")
+            return {"redirect_url": safe_redir}
 
         is_doc_file = cap.startswith("[FILE]")
         if is_doc_file:
@@ -712,7 +970,8 @@ def _resolve_material_payload(material_id: int) -> Dict[str, Any]:
                 media_type = guess_file_mime(filename, parsed_mime) if is_doc_file else (parsed_mime or "image/jpeg")
                 content = base64.b64decode(b64_data)
             except Exception as e:
-                raise HTTPException(status_code=500, detail=f"Failed to decode file data: {e}")
+                logger.error(f"Failed to decode data URL for material {material_id}: {e}")
+                raise HTTPException(status_code=500, detail="Failed to decode material")
         else:
             clean_path = fid.lstrip("/")
             candidate_path = os.path.join(_root_dir, clean_path) if not os.path.isabs(clean_path) else clean_path
@@ -726,7 +985,8 @@ def _resolve_material_payload(material_id: int) -> Dict[str, Any]:
                         content = f.read()
                     media_type = guess_file_mime(filename if is_doc_file else abs_clean_path)
                 except Exception as e:
-                    raise HTTPException(status_code=500, detail=f"Failed to read file: {e}")
+                    logger.error(f"Failed to read file for material {material_id}: {e}")
+                    raise HTTPException(status_code=500, detail="Failed to read material")
 
         if not content:
             raise HTTPException(status_code=404, detail="File content not found")
@@ -791,15 +1051,18 @@ def download_material(material_id: int, request: Request):
         material_id=material_id,
         disposition=disp_mode,
     )
+    resp_headers = {
+        "Content-Disposition": content_disp,
+        "Cache-Control": "public, max-age=2592000, immutable",
+        "ETag": cached["etag"],
+        "X-Content-Type-Options": "nosniff",
+    }
+    if disp_mode == "attachment" and base_mime != "application/pdf":
+        resp_headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
     return Response(
         content=cached["content"],
         media_type=cached["media_type"],
-        headers={
-            "Content-Disposition": content_disp,
-            "Cache-Control": "public, max-age=2592000, immutable",
-            "ETag": cached["etag"],
-            "X-Content-Type-Options": "nosniff",
-        }
+        headers=resp_headers,
     )
 
 
@@ -852,9 +1115,11 @@ async def _send_telegram_message(chat_id: int, text: str, parse_mode: str = "HTM
 
 
 @app.post("/api/materials/{material_id}/send-to-chat")
-async def send_material_to_chat(material_id: int, req: SendToChatRequest):
+async def send_material_to_chat(material_id: int, req: SendToChatRequest, request: Request):
     """Отправляет файл или фото напрямую в личный чат пользователя в Telegram через бота."""
-    if req.user_id <= 0 or req.user_id == 12345:
+    _enforce_ip_rate_limit("send_chat", request, limit=25, window_sec=300.0)
+    uid = _assert_actor_matches_header(request, req.user_id, require_positive=False)
+    if uid <= 0 or uid == 12345:
         return {"sent": False, "reason": "guest"}
 
     bot_token = (os.getenv("BOT_TOKEN") or "").strip()
@@ -913,13 +1178,19 @@ class TaskDone(BaseModel):
     task_id: int
 
 @app.post('/api/done')
-def mark_done(data: TaskDone):
-    mark_task_done(data.task_id, data.user_id)
+def mark_done(data: TaskDone, request: Request):
+    uid = _assert_actor_matches_header(request, data.user_id, require_positive=True)
+    if data.task_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid task_id")
+    mark_task_done(data.task_id, uid)
     return {'status': 'ok'}
 
 @app.post('/api/undone')
-def unmark_done(data: TaskDone):
-    unmark_task_done(data.task_id, data.user_id)
+def unmark_done(data: TaskDone, request: Request):
+    uid = _assert_actor_matches_header(request, data.user_id, require_positive=True)
+    if data.task_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid task_id")
+    unmark_task_done(data.task_id, uid)
     return {'status': 'ok'}
 
 class TaskCreate(BaseModel):
@@ -927,15 +1198,21 @@ class TaskCreate(BaseModel):
     subject: str = Field(..., max_length=50)
     description: str = Field(..., max_length=1500)
     due_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
-    telegram_nick: Optional[str] = None
-    full_name: Optional[str] = None
+    telegram_nick: Optional[str] = Field(default=None, max_length=64)
+    full_name: Optional[str] = Field(default=None, max_length=120)
 
 @app.post('/api/tasks')
-def create_task(data: TaskCreate):
+def create_task(data: TaskCreate, request: Request):
+    _enforce_ip_rate_limit("write", request, limit=40, window_sec=300.0)
+    uid = _assert_actor_matches_header(request, data.user_id, require_positive=True)
+    subject = data.subject.strip()
+    description = data.description.strip()
+    if not subject or not description:
+        raise HTTPException(status_code=400, detail="Предмет и описание не могут быть пустыми")
     task_id = add_task(
-        user_id=data.user_id,
-        subject=data.subject,
-        description=data.description,
+        user_id=uid,
+        subject=subject,
+        description=description,
         due_date=data.due_date,
         telegram_nick=data.telegram_nick,
         full_name=data.full_name
@@ -947,12 +1224,20 @@ class TaskUpdate(BaseModel):
     subject: str = Field(..., max_length=50)
     description: str = Field(..., max_length=1500)
     due_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
-    editor_name: Optional[str] = None
+    editor_name: Optional[str] = Field(default=None, max_length=120)
 
 @app.put('/api/tasks/{task_id}')
 @app.post('/api/tasks/{task_id}/edit')
-def edit_task(task_id: int, data: TaskUpdate):
-    success, msg = update_task(task_id, data.subject, data.description, data.due_date, data.user_id, data.editor_name)
+def edit_task(task_id: int, data: TaskUpdate, request: Request):
+    _enforce_ip_rate_limit("write", request, limit=60, window_sec=300.0)
+    if task_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid task_id")
+    uid = _assert_actor_matches_header(request, data.user_id, require_positive=True)
+    subject = data.subject.strip()
+    description = data.description.strip()
+    if not subject or not description:
+        raise HTTPException(status_code=400, detail="Предмет и описание не могут быть пустыми")
+    success, msg = update_task(task_id, subject, description, data.due_date, uid, data.editor_name)
     if not success:
         raise HTTPException(status_code=403, detail=msg)
     return {"status": "ok", "task_id": task_id, "message": msg}
@@ -962,16 +1247,39 @@ class TaskDelete(BaseModel):
 
 @app.delete('/api/tasks/{task_id}')
 @app.post('/api/tasks/{task_id}/delete')
-def remove_task(task_id: int, user_id: Optional[int] = None, data: Optional[TaskDelete] = None):
-    effective_user_id = user_id or (data.user_id if data else None)
-    success, msg = delete_task(task_id, effective_user_id)
+def remove_task(task_id: int, request: Request, user_id: Optional[int] = None, data: Optional[TaskDelete] = None):
+    _enforce_ip_rate_limit("write", request, limit=60, window_sec=300.0)
+    if task_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid task_id")
+    effective_user_id = user_id if (user_id is not None and user_id > 0) else (data.user_id if data else None)
+    uid = _assert_actor_matches_header(request, effective_user_id, require_positive=True)
+    success, msg = delete_task(task_id, uid)
     if not success:
         raise HTTPException(status_code=403, detail=msg)
     return {"status": "ok", "message": msg}
 
 @app.delete('/api/materials/{material_id}')
 @app.post('/api/materials/{material_id}/delete')
-def remove_material(material_id: int):
+async def remove_material(material_id: int, request: Request, user_id: Optional[int] = None):
+    _enforce_ip_rate_limit("write", request, limit=80, window_sec=300.0)
+    if material_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid material_id")
+
+    eff_uid = user_id
+    if not eff_uid or int(eff_uid) <= 0:
+        try:
+            body_bytes = await request.body()
+            if body_bytes and len(body_bytes) <= 4096:
+                parsed = json.loads(body_bytes.decode("utf-8"))
+                if isinstance(parsed, dict) and parsed.get("user_id") is not None:
+                    eff_uid = int(parsed.get("user_id"))
+        except Exception:
+            pass
+
+    uid = _assert_actor_matches_header(request, eff_uid, require_positive=True)
+    if not delete_material(material_id, user_id=uid):
+        raise HTTPException(status_code=403, detail="Недостаточно прав для удаления материала")
+
     # Очищаем кэш в RAM и на диске (включая кэши документов .meta.json и миниатюры)
     _MATERIAL_CACHE.pop(material_id, None)
     _MATERIAL_THUMB_CACHE.pop((material_id, "WEBP"), None)
@@ -986,7 +1294,6 @@ def remove_material(material_id: int):
                     pass
     except Exception:
         pass
-    delete_material(material_id)
     return {"status": "ok"}
 
 class LinkMaterialRequest(BaseModel):
@@ -1001,33 +1308,45 @@ class BatchLinksRequest(BaseModel):
     links: List[Dict[str, str]]
 
 @app.post("/api/materials/link")
-def add_link_material(req: LinkMaterialRequest):
-    url = req.url.strip()
-    if not url:
-        raise HTTPException(status_code=400, detail="URL cannot be empty")
-    if not url.startswith(("http://", "https://")):
-        url = "https://" + url
-    title = (req.title or "").strip()
+def add_link_material(req: LinkMaterialRequest, request: Request):
+    _enforce_ip_rate_limit("write", request, limit=60, window_sec=300.0)
+    uid = _assert_actor_matches_header(request, req.user_id, require_positive=True)
+    task = get_task_by_id(req.task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задание не найдено")
+    _authorize_task_edit_access(task, uid)
+
+    url = _validate_safe_external_url(req.url, auto_https=True, raise_on_error=True)
+    title = (req.title or "").replace("::", " ").replace("\r", " ").replace("\n", " ").strip()[:200]
     caption = f"[LINK]{url}::{title}"
-    created = add_materials_batch(req.task_id, [{"file_id": url, "caption": caption}], req.user_id)
+    created = add_materials_batch(req.task_id, [{"file_id": url, "caption": caption}], uid)
     return {"status": "ok", "created": created}
 
 @app.post("/api/materials/links")
-def add_batch_links(req: BatchLinksRequest):
+def add_batch_links(req: BatchLinksRequest, request: Request):
+    _enforce_ip_rate_limit("write", request, limit=60, window_sec=300.0)
+    uid = _assert_actor_matches_header(request, req.user_id, require_positive=True)
+    task = get_task_by_id(req.task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задание не найдено")
+    _authorize_task_edit_access(task, uid)
+
+    if len(req.links) > 15:
+        raise HTTPException(status_code=400, detail="Максимум 15 ссылок за один запрос")
+
     items = []
     for l in req.links:
-        u = (l.get("url") or "").strip()
-        if not u:
+        raw_u = (l.get("url") or "").strip() if isinstance(l, dict) else ""
+        if not raw_u:
             continue
-        if not u.startswith(("http://", "https://")):
-            u = "https://" + u
-        t = (l.get("title") or "").strip()
+        u = _validate_safe_external_url(raw_u, auto_https=True, raise_on_error=True)
+        t = ((l.get("title") or "").replace("::", " ").replace("\r", " ").replace("\n", " ").strip())[:200]
         items.append({
             "file_id": u,
             "caption": f"[LINK]{u}::{t}"
         })
     if items:
-        created = add_materials_batch(req.task_id, items, req.user_id)
+        created = add_materials_batch(req.task_id, items, uid)
         return {"status": "ok", "created": created}
     return {"status": "ok", "created": []}
 
@@ -1103,20 +1422,22 @@ class CommentReadRequest(BaseModel):
 
 
 @app.get("/api/comments/read-state")
-def api_get_comment_read_state(user_id: int = 0):
+def api_get_comment_read_state(request: Request, user_id: int = 0):
     """Возвращает сохранённые на сервере счётчики прочитанных комментариев (синхронизация TG/Web/PWA)."""
-    if not user_id or int(user_id) <= 0 or int(user_id) == 12345:
+    uid = _assert_actor_matches_header(request, user_id, require_positive=False)
+    if uid <= 0 or uid == 12345:
         return {"status": "ok", "read_map": {}}
-    rmap = _get_user_read_map(int(user_id))
+    rmap = _get_user_read_map(uid)
     return {"status": "ok", "read_map": {str(k): v for k, v in rmap.items()}}
 
 
 @app.post("/api/comments/read")
-async def api_mark_comment_read(req: CommentReadRequest):
+async def api_mark_comment_read(req: CommentReadRequest, request: Request):
     """Сохраняет факт прочтения обсуждения задания на сервере и в Supabase."""
-    if not req.user_id or int(req.user_id) <= 0 or int(req.user_id) == 12345 or int(req.task_id) <= 0:
+    uid = _assert_actor_matches_header(request, req.user_id, require_positive=False)
+    if uid <= 0 or uid == 12345 or int(req.task_id) <= 0:
         return {"status": "ok", "saved": False}
-    rmap = _set_user_task_read(req.user_id, req.task_id, req.seen_count)
+    rmap = _set_user_task_read(uid, req.task_id, req.seen_count)
     await asyncio.to_thread(_persist_read_state_sync)
     return {"status": "ok", "saved": True, "read_map": {str(k): v for k, v in rmap.items()}}
 
@@ -1125,95 +1446,145 @@ async def api_mark_comment_read(req: CommentReadRequest):
 class CommentCreate(BaseModel):
     user_id: int
     text: str
-    author_name: Optional[str] = None
-    author_nick: Optional[str] = None
+    author_name: Optional[str] = Field(default=None, max_length=120)
+    author_nick: Optional[str] = Field(default=None, max_length=64)
 
 @app.get("/api/tasks/{task_id}/comments")
 def api_get_task_comments(task_id: int):
+    if task_id <= 0:
+        return {"status": "ok", "comments": []}
     comments = get_task_comments(task_id)
     return {"status": "ok", "comments": comments}
 
 @app.post("/api/tasks/{task_id}/comments")
-async def api_add_task_comment(task_id: int, data: CommentCreate):
+async def api_add_task_comment(task_id: int, data: CommentCreate, request: Request):
+    _enforce_ip_rate_limit("write", request, limit=40, window_sec=300.0)
+    if task_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid task_id")
+    uid = _assert_actor_matches_header(request, data.user_id, require_positive=True)
     txt = (data.text or "").strip()
     if not txt:
         raise HTTPException(status_code=400, detail="Comment text cannot be empty")
     if len(txt) > 2000:
         raise HTTPException(status_code=400, detail="Comment is too long (max 2000 chars)")
 
+    task = await asyncio.to_thread(get_task_by_id, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задание не найдено")
+
     created = await asyncio.to_thread(
         add_task_comment,
         task_id=task_id,
-        user_id=data.user_id,
+        user_id=uid,
         text=txt,
         author_name=data.author_name,
         author_nick=data.author_nick,
     )
     if not created:
         raise HTTPException(status_code=500, detail="Failed to save comment")
-    if data.user_id and int(data.user_id) > 0 and int(data.user_id) != 12345:
+    if uid > 0 and uid != 12345:
         all_c = await asyncio.to_thread(get_task_comments, task_id)
-        _set_user_task_read(data.user_id, task_id, len(all_c))
+        _set_user_task_read(uid, task_id, len(all_c))
         await asyncio.to_thread(_persist_read_state_sync)
     return {"status": "ok", "comment": created}
 
 @app.delete("/api/comments/{comment_id}")
 @app.post("/api/comments/{comment_id}/delete")
-def api_delete_task_comment(comment_id: int, user_id: int = 0):
-    success = delete_task_comment(comment_id, user_id=user_id)
+def api_delete_task_comment(comment_id: int, request: Request, user_id: int = 0):
+    _enforce_ip_rate_limit("write", request, limit=60, window_sec=300.0)
+    uid = _assert_actor_matches_header(request, user_id, require_positive=True)
+    if comment_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid comment_id")
+    success = delete_task_comment(comment_id, user_id=uid)
     if not success:
         raise HTTPException(status_code=403, detail="Cannot delete comment")
     return {"status": "deleted", "id": comment_id}
 
 def _is_admin_user(user_id: int = 0, admin_secret: Optional[str] = None) -> bool:
     secret_required = (os.getenv("ADMIN_SECRET_KEY") or "").strip()
-    if secret_required and admin_secret and admin_secret == secret_required:
+    if secret_required and admin_secret and hmac.compare_digest(str(admin_secret), secret_required):
         return True
-    if is_admin_identity(user_id=user_id):
+    try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        uid = 0
+    if uid <= 0:
+        return False
+    if is_admin_identity(user_id=uid):
         return True
-    if user_id and int(user_id) > 0:
-        u = get_user(int(user_id))
-        if isinstance(u, dict) and is_admin_identity(
-            user_id=user_id,
+    u = get_user(uid)
+    if isinstance(u, dict) and u.get("role") == "admin":
+        return is_admin_identity(
+            user_id=uid,
             telegram_nick=u.get("telegram_nick"),
             role=u.get("role"),
-        ):
-            return True
+        )
     return False
 
 
 class UserSync(BaseModel):
     user_id: int
-    telegram_nick: Optional[str] = None
-    full_name: Optional[str] = None
+    telegram_nick: Optional[str] = Field(default=None, max_length=64)
+    full_name: Optional[str] = Field(default=None, max_length=120)
 
 
 @app.post('/api/user/sync')
-def sync_user(data: UserSync):
-    clean_nick = (data.telegram_nick or "").strip() or None
+def sync_user(data: UserSync, request: Request):
+    _enforce_ip_rate_limit("sync", request, limit=60, window_sec=60.0)
+    uid = _assert_actor_matches_header(request, data.user_id, require_positive=False)
+    if uid <= 0 or uid == 12345:
+        return {"status": "ok", "role": "student"}
+
+    verified_tg = _has_verified_tg_header(request, uid)
+    clean_nick = (data.telegram_nick or "").strip()[:64] or None
     if clean_nick and clean_nick.lower() in ("@ученик_10а", "@ник"):
         clean_nick = None
-    clean_name = (data.full_name or "").strip() or None
+    clean_name = (data.full_name or "").strip()[:120] or None
     if clean_name == "Ученик":
         clean_name = None
 
-    existing = get_user(data.user_id)
+    # Запрещаем повышение прав путём подмены admin-ника по неавторизованному HTTP-запросу
+    if clean_nick and not verified_tg and is_admin_identity(telegram_nick=clean_nick) and not is_admin_identity(user_id=uid):
+        clean_nick = None
+
+    existing = get_user(uid)
     existing_role = existing.get("role") if isinstance(existing, dict) else None
     existing_nick = existing.get("telegram_nick") if isinstance(existing, dict) else None
-    effective_role = resolve_effective_role(
-        user_id=data.user_id,
-        telegram_nick=clean_nick or existing_nick,
-        existing_role=existing_role,
-    )
+    existing_name = existing.get("full_name") if isinstance(existing, dict) else None
+
+    if existing and not verified_tg:
+        if existing_nick:
+            clean_nick = existing_nick
+        if existing_name:
+            clean_name = existing_name
+
+    if verified_tg:
+        effective_role = resolve_effective_role(
+            user_id=uid,
+            telegram_nick=clean_nick or existing_nick,
+            existing_role=existing_role,
+        )
+    else:
+        trusted_existing_role = (
+            existing_role
+            if (existing_role == "admin" and is_admin_identity(user_id=uid, telegram_nick=existing_nick))
+            else "student"
+        )
+        effective_role = resolve_effective_role(
+            user_id=uid,
+            telegram_nick=existing_nick if trusted_existing_role == "admin" else None,
+            existing_role=trusted_existing_role,
+        )
+
     if existing and (
-        (not clean_nick or existing.get("telegram_nick") == clean_nick)
-        and (not clean_name or existing.get("full_name") == clean_name)
+        (not clean_nick or existing_nick == clean_nick)
+        and (not clean_name or existing_name == clean_name)
         and existing_role == effective_role
     ):
         return {"status": "ok", "role": effective_role}
 
     upsert_user(
-        data.user_id,
+        uid,
         telegram_nick=clean_nick,
         full_name=clean_name,
         role=effective_role,
@@ -1222,11 +1593,21 @@ def sync_user(data: UserSync):
 
 @app.post("/api/upload")
 async def upload_photos(
+    request: Request,
     task_id: int = Form(...),
     user_id: int = Form(...),
     photos: List[UploadFile] = File(None),
     photo: Optional[UploadFile] = File(None)
 ):
+    _enforce_ip_rate_limit("upload", request, limit=25, window_sec=300.0)
+    uid = _assert_actor_matches_header(request, user_id, require_positive=True)
+    if task_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid task_id")
+    task = await asyncio.to_thread(get_task_by_id, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задание не найдено")
+    _authorize_task_edit_access(task, uid)
+
     try:
         os.makedirs(_uploads_dir, exist_ok=True)
         all_incoming: List[UploadFile] = []
@@ -1235,15 +1616,23 @@ async def upload_photos(
         if photo:
             all_incoming.append(photo)
 
+        if len(all_incoming) > MAX_PHOTOS_PER_UPLOAD:
+            raise HTTPException(status_code=400, detail=f"Максимум {MAX_PHOTOS_PER_UPLOAD} фото за одну загрузку")
+
         uploaded_results = []
         batch_items = []
         items_contents = []
 
         for p in all_incoming:
-            raw_name = (p.filename or "photo.jpg").strip() or "photo.jpg"
-            raw_contents = await p.read()
+            raw_base = os.path.basename((p.filename or "photo.jpg").replace("\\", "/").replace("\r", " ").replace("\n", " ").strip())
+            raw_name = (raw_base or "photo.jpg")[:120]
+            raw_contents = await p.read(MAX_PHOTO_BYTES + 1)
             if not raw_contents:
                 continue
+            if len(raw_contents) > MAX_PHOTO_BYTES:
+                raise HTTPException(status_code=413, detail=f"Фото «{raw_name}» превышает лимит 15 МБ")
+            if not _is_valid_image_upload(raw_contents):
+                raise HTTPException(status_code=400, detail=f"Файл «{raw_name}» не является допустимым изображением")
 
             # Оптимизация и сжатие фото
             contents, mime = optimize_image_bytes(raw_contents, max_dim=1600, quality=80)
@@ -1257,7 +1646,7 @@ async def upload_photos(
                 with open(disk_file_path, "wb") as f:
                     f.write(contents)
             except Exception as disk_err:
-                print(f"Disk write warning: {disk_err}")
+                logger.warning(f"Disk write warning: {disk_err}")
 
             b64_str = base64.b64encode(contents).decode("utf-8")
             data_url = f"data:{mime};base64,{b64_str}"
@@ -1269,7 +1658,7 @@ async def upload_photos(
             items_contents.append((contents, mime, raw_name))
 
         if batch_items:
-            created_ids = add_materials_batch(task_id, batch_items, user_id)
+            created_ids = add_materials_batch(task_id, batch_items, uid)
             if created_ids is False:
                 raise HTTPException(status_code=500, detail="Failed to save uploaded photos to database")
             # Моментально прогреваем кэш в RAM и на диске для новых материалов
@@ -1285,17 +1674,27 @@ async def upload_photos(
     except HTTPException:
         raise
     except Exception as e:
-        print(f"Error in /api/upload: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"Error in /api/upload: {e}")
+        raise HTTPException(status_code=500, detail="Не удалось обработать загрузку фото")
 
 @app.post("/api/materials/files")
 async def upload_files(
+    request: Request,
     task_id: int = Form(...),
     user_id: int = Form(...),
     files: List[UploadFile] = File(None),
     file: Optional[UploadFile] = File(None),
 ):
     """Загружает документы, презентации, архивы и файлы кода к домашнему заданию."""
+    _enforce_ip_rate_limit("upload", request, limit=25, window_sec=300.0)
+    uid = _assert_actor_matches_header(request, user_id, require_positive=True)
+    if task_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid task_id")
+    task = await asyncio.to_thread(get_task_by_id, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задание не найдено")
+    _authorize_task_edit_access(task, uid)
+
     try:
         os.makedirs(_uploads_dir, exist_ok=True)
         all_incoming: List[UploadFile] = []
@@ -1315,13 +1714,13 @@ async def upload_files(
 
         for f in all_incoming:
             raw_base = os.path.basename((f.filename or "").replace("\\", "/").replace("\r", " ").replace("\n", " ").replace("::", " ").strip())
-            raw_name = raw_base or f"document_{uuid.uuid4().hex[:6]}.bin"
+            raw_name = (raw_base or f"document_{uuid.uuid4().hex[:6]}.bin")[:140]
             _, ext = os.path.splitext(raw_name)
             ext_lower = ext.lower()
             if ext_lower in _BLOCKED_FILE_EXTS:
                 raise HTTPException(status_code=400, detail=f"Формат {ext_lower} запрещён по соображениям безопасности")
 
-            raw_contents = await f.read()
+            raw_contents = await f.read(MAX_DOCUMENT_BYTES + 1)
             if not raw_contents:
                 continue
             if len(raw_contents) > MAX_DOCUMENT_BYTES:
@@ -1337,7 +1736,7 @@ async def upload_files(
                 with open(disk_file_path, "wb") as out_f:
                     out_f.write(raw_contents)
             except Exception as disk_err:
-                print(f"Document disk write warning: {disk_err}")
+                logger.warning(f"Document disk write warning: {disk_err}")
 
             b64_str = base64.b64encode(raw_contents).decode("utf-8")
             data_url = f"data:{mime};base64,{b64_str}"
@@ -1356,7 +1755,7 @@ async def upload_files(
         if not batch_items:
             raise HTTPException(status_code=400, detail="Выбранные файлы пусты")
 
-        created_ids = add_materials_batch(task_id, batch_items, user_id)
+        created_ids = add_materials_batch(task_id, batch_items, uid)
         if created_ids is False:
             raise HTTPException(status_code=500, detail="Failed to save uploaded files to database")
 
@@ -1374,8 +1773,8 @@ async def upload_files(
     except HTTPException:
         raise
     except Exception as e:
-        print(f"Error in /api/materials/files: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"Error in /api/materials/files: {e}")
+        raise HTTPException(status_code=500, detail="Не удалось загрузить файлы")
 
 class NotifPrefsRequest(BaseModel):
     user_id: int
@@ -1392,13 +1791,15 @@ class NotifPrefsRequest(BaseModel):
     custom_times: Optional[List[str]] = None
 
 @app.get("/api/notifications/prefs")
-def get_user_notification_prefs(user_id: int):
-    return get_notification_prefs(user_id)
+def get_user_notification_prefs(request: Request, user_id: int):
+    uid = _assert_actor_matches_header(request, user_id, require_positive=True)
+    return get_notification_prefs(uid)
 
 @app.post("/api/notifications/prefs")
-def update_user_notification_prefs(payload: NotifPrefsRequest):
+def update_user_notification_prefs(payload: NotifPrefsRequest, request: Request):
+    uid = _assert_actor_matches_header(request, payload.user_id, require_positive=True)
     success = upsert_notification_prefs(
-        payload.user_id,
+        uid,
         notify_08=payload.notify_08,
         notify_16=payload.notify_16,
         notify_18=payload.notify_18,
@@ -1411,7 +1812,7 @@ def update_user_notification_prefs(payload: NotifPrefsRequest):
         custom_time=payload.custom_time or "",
         custom_times=payload.custom_times
     )
-    prefs = get_notification_prefs(payload.user_id)
+    prefs = get_notification_prefs(uid)
     return {"status": "ok" if success else "error", "prefs": prefs}
 
 @app.get("/api/leaderboard")
@@ -1425,12 +1826,22 @@ def api_get_leaderboard(class_name: str = "10-А", refresh: bool = False):
 
 @app.post("/api/tasks/cleanup")
 @app.get("/api/tasks/cleanup")
-def api_cleanup_old_tasks(days: int = 30, admin_secret: Optional[str] = None):
+def api_cleanup_old_tasks(
+    request: Request,
+    days: int = 30,
+    user_id: int = 0,
+    admin_secret: Optional[str] = None,
+):
     """Ручной и автоматический эндпоинт для очистки заданий старше указанного количества дней."""
-    secret_required = os.getenv("ADMIN_SECRET_KEY")
-    if secret_required and admin_secret != secret_required:
-        raise HTTPException(status_code=403, detail="Admin secret required")
-    safe_days = max(14, int(days))
+    if request.method == "GET":
+        secret_required = (os.getenv("ADMIN_SECRET_KEY") or "").strip()
+        hdr_secret = (request.headers.get("x-admin-secret") or "").strip()
+        eff_secret = admin_secret if admin_secret is not None else hdr_secret
+        has_secret = bool(secret_required and eff_secret and hmac.compare_digest(str(eff_secret), secret_required))
+        if not has_secret and not _has_verified_tg_header(request, user_id):
+            raise HTTPException(status_code=403, detail="Admin secret or POST request required")
+    _assert_admin_request(request, user_id=user_id, admin_secret=admin_secret)
+    safe_days = max(14, min(3650, int(days)))
     deleted_count = cleanup_old_tasks(days=safe_days)
     return {
         "status": "ok",
@@ -1476,9 +1887,17 @@ def _sanitize_analytics_label(val: str, fallback: str) -> str:
 async def ingest_analytics_events(request: Request):
     """Принимает пакеты событий телеметрии (включая navigator.sendBeacon) за <1мс в RAM."""
     try:
+        cl = int(request.headers.get("content-length") or 0)
+        if cl > MAX_ANALYTICS_BODY_BYTES:
+            return JSONResponse(status_code=413, content={"ok": False, "accepted": 0})
+    except (TypeError, ValueError):
+        pass
+    try:
         raw_body = await request.body()
         if not raw_body:
             return {"ok": True, "accepted": 0}
+        if len(raw_body) > MAX_ANALYTICS_BODY_BYTES:
+            return JSONResponse(status_code=413, content={"ok": False, "accepted": 0})
         payload = json.loads(raw_body.decode("utf-8"))
     except Exception:
         return {"ok": False, "accepted": 0}
@@ -1964,10 +2383,9 @@ def _format_analytics_ai_txt(dataset: Dict[str, Any]) -> str:
 
 
 @app.get("/api/admin/analytics")
-def get_admin_analytics(user_id: int = 0, admin_secret: Optional[str] = None):
+def get_admin_analytics(request: Request, user_id: int = 0, admin_secret: Optional[str] = None):
     """Возвращает живую статистику посещений, кликов, учеников, ленту событий и отзывы для админ-панели."""
-    if not _is_admin_user(user_id, admin_secret):
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _assert_admin_request(request, user_id=user_id, admin_secret=admin_secret)
     dataset = _collect_analytics_dataset()
     return {
         "status": "ok",
@@ -1981,10 +2399,9 @@ def get_admin_analytics(user_id: int = 0, admin_secret: Optional[str] = None):
 
 
 @app.get("/api/admin/analytics/export")
-def export_admin_analytics(user_id: int = 0, format: str = "txt", admin_secret: Optional[str] = None):
+def export_admin_analytics(request: Request, user_id: int = 0, format: str = "txt", admin_secret: Optional[str] = None):
     """Скачивание готового файла статистики (.txt для ИИ или .json) для анализа в нейросети."""
-    if not _is_admin_user(user_id, admin_secret):
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _assert_admin_request(request, user_id=user_id, admin_secret=admin_secret)
     dataset = _collect_analytics_dataset()
     date_tag = datetime.now(_SCHOOL_TZ).strftime("%Y-%m-%d_%H-%M")
     fmt = (format or "txt").strip().lower()
@@ -2003,6 +2420,7 @@ def export_admin_analytics(user_id: int = 0, format: str = "txt", admin_secret: 
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
         },
     )
 
@@ -2014,10 +2432,9 @@ class AdminExportChatRequest(BaseModel):
 
 
 @app.post("/api/admin/analytics/send-to-chat")
-async def send_analytics_to_chat(req: AdminExportChatRequest):
+async def send_analytics_to_chat(req: AdminExportChatRequest, request: Request):
     """Отправляет файл статистики напрямую в личный Telegram-чат администратора."""
-    if not _is_admin_user(req.user_id, req.admin_secret):
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _assert_admin_request(request, user_id=req.user_id, admin_secret=req.admin_secret)
 
     dataset = await asyncio.to_thread(_collect_analytics_dataset)
     date_tag = datetime.now(_SCHOOL_TZ).strftime("%Y-%m-%d_%H-%M")
@@ -2041,10 +2458,9 @@ async def send_analytics_to_chat(req: AdminExportChatRequest):
 
 
 @app.post("/api/admin/analytics/reset")
-async def reset_admin_analytics(user_id: int = 0, admin_secret: Optional[str] = None):
+async def reset_admin_analytics(request: Request, user_id: int = 0, admin_secret: Optional[str] = None):
     """Очищает собранную статистику для начала нового периода измерений."""
-    if not _is_admin_user(user_id, admin_secret):
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _assert_admin_request(request, user_id=user_id, admin_secret=admin_secret)
     with _ANALYTICS_LOCK:
         _ANALYTICS_STATE["users"].clear()
         _ANALYTICS_STATE["actions"].clear()
@@ -2169,38 +2585,10 @@ def _bump_spam_blocked() -> None:
 
 def _verify_telegram_init_data(raw_init_data: Optional[str], expected_user_id: int) -> bool:
     """Криптографическая проверка Telegram WebApp initData через BOT_TOKEN HMAC-SHA256."""
-    raw = (raw_init_data or "").strip()
-    bot_token = (os.getenv("BOT_TOKEN") or "").strip()
-    if not raw or not bot_token or expected_user_id <= 0:
+    if not expected_user_id or int(expected_user_id) <= 0:
         return False
-    try:
-        pairs = parse_qsl(raw, keep_blank_values=True)
-        data_map: Dict[str, str] = {}
-        recv_hash = ""
-        for k, v in pairs:
-            if k == "hash":
-                recv_hash = v
-            else:
-                data_map[k] = v
-        if not recv_hash or not data_map:
-            return False
-
-        check_str = "\n".join(f"{k}={data_map[k]}" for k in sorted(data_map.keys()))
-        secret_key = hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
-        calc_hash = hmac.new(secret_key, check_str.encode("utf-8"), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(calc_hash, recv_hash):
-            return False
-
-        auth_date = int(data_map.get("auth_date") or 0)
-        now = time.time()
-        if auth_date <= 0 or (now - auth_date) > 86400 or (auth_date - now) > 120:
-            return False
-
-        user_raw = data_map.get("user") or ""
-        user_obj = json.loads(user_raw) if user_raw else {}
-        return int(user_obj.get("id") or 0) == int(expected_user_id)
-    except Exception:
-        return False
+    uid = _extract_verified_tg_user_id(raw_init_data)
+    return bool(uid and uid == int(expected_user_id))
 
 
 def _parse_created_at_ts(val: Any) -> float:
@@ -2672,18 +3060,16 @@ async def submit_user_feedback(request: Request, req: FeedbackSubmitRequest):
 
 
 @app.get("/api/admin/feedback")
-def get_admin_feedback(user_id: int = 0, admin_secret: Optional[str] = None):
+def get_admin_feedback(request: Request, user_id: int = 0, admin_secret: Optional[str] = None):
     """Список всех отзывов и счётчик заблокированного спама для администратора."""
-    if not _is_admin_user(user_id, admin_secret):
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _assert_admin_request(request, user_id=user_id, admin_secret=admin_secret)
     return {"status": "ok", **_collect_feedback_dataset()}
 
 
 @app.post("/api/admin/feedback/{feedback_id}/status")
-async def update_admin_feedback_status(feedback_id: int, req: AdminFeedbackStatusRequest):
+async def update_admin_feedback_status(feedback_id: int, req: AdminFeedbackStatusRequest, request: Request):
     """Обновляет статус рассмотрения отзыва (new / in_progress / done / rejected)."""
-    if not _is_admin_user(req.user_id, req.admin_secret):
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _assert_admin_request(request, user_id=req.user_id, admin_secret=req.admin_secret)
     st = (req.status or "").strip().lower()
     if st not in FEEDBACK_STATUS_LABELS:
         raise HTTPException(status_code=400, detail="Invalid feedback status")
@@ -2710,10 +3096,9 @@ async def update_admin_feedback_status(feedback_id: int, req: AdminFeedbackStatu
 
 @app.delete("/api/admin/feedback/{feedback_id}")
 @app.post("/api/admin/feedback/{feedback_id}/delete")
-async def delete_admin_feedback(feedback_id: int, user_id: int = 0, admin_secret: Optional[str] = None):
+async def delete_admin_feedback(feedback_id: int, request: Request, user_id: int = 0, admin_secret: Optional[str] = None):
     """Удаляет отзыв/спам из списка администратором."""
-    if not _is_admin_user(user_id, admin_secret):
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _assert_admin_request(request, user_id=user_id, admin_secret=admin_secret)
     _ensure_feedback_loaded()
     with _FEEDBACK_LOCK:
         items = _FEEDBACK_STATE.get("items") or []
@@ -2728,10 +3113,9 @@ async def delete_admin_feedback(feedback_id: int, user_id: int = 0, admin_secret
 
 
 @app.post("/api/admin/feedback/block")
-async def toggle_admin_feedback_block(req: AdminFeedbackBlockRequest):
+async def toggle_admin_feedback_block(req: AdminFeedbackBlockRequest, request: Request):
     """Блокирует или разблокирует пользователя от отправки фидбека."""
-    if not _is_admin_user(req.user_id, req.admin_secret):
-        raise HTTPException(status_code=403, detail="Admin access required")
+    _assert_admin_request(request, user_id=req.user_id, admin_secret=req.admin_secret)
     target_uid = int(req.target_user_id or 0)
     if target_uid <= 0 or _is_admin_user(target_uid):
         raise HTTPException(status_code=400, detail="Cannot block invalid or admin user")

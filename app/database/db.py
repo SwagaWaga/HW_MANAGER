@@ -426,6 +426,37 @@ def unmark_task_done(task_id: int, user_id: int) -> bool:
     conn.close()
     return True
 
+_INTERNAL_MATERIAL_PREFIXES = (
+    "[ANALYTICS_SNAPSHOT]",
+    "[FEEDBACK_SNAPSHOT]",
+    "[READ_STATE_SNAPSHOT]",
+)
+
+
+def _authorize_sqlite_task_actor(cursor, task: Dict[str, Any], user_id: Optional[int], action_verb: str) -> tuple[bool, int, str]:
+    """Fail-closed проверка прав автора/админа над заданием (SQLite)."""
+    try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        uid = 0
+    if uid <= 0:
+        return False, 0, f"{action_verb} задание может только авторизованный пользователь"
+
+    if _is_sqlite_admin(cursor, uid):
+        return True, uid, ""
+
+    task_author = task.get("user_id")
+    try:
+        author_uid = int(task_author) if task_author is not None else 0
+    except (TypeError, ValueError):
+        author_uid = 0
+
+    if author_uid <= 0 or author_uid != uid:
+        author_nick = task.get("author_nick") or (f"ID {author_uid}" if author_uid > 0 else "Администратор")
+        return False, uid, f"{action_verb} задание может только автор, который его опубликовал ({author_nick})"
+    return True, uid, ""
+
+
 def update_task(task_id: int, subject: str, description: str, due_date: str, user_id: Optional[int] = None, editor_name: Optional[str] = None) -> tuple[bool, str]:
     if is_using_supabase():
         return supabase_db.update_task(task_id, subject, description, due_date, user_id, editor_name)
@@ -437,12 +468,10 @@ def update_task(task_id: int, subject: str, description: str, due_date: str, use
     conn = sqlite3.connect(DB_NAME, timeout=15.0)
     cursor = conn.cursor()
 
-    # Проверка прав: изменять может автор задания или администратор
-    task_author = task.get("user_id")
-    if user_id and task_author and int(task_author) != int(user_id) and not _is_sqlite_admin(cursor, user_id):
+    allowed, uid, err_msg = _authorize_sqlite_task_actor(cursor, task, user_id, "Изменять")
+    if not allowed:
         conn.close()
-        author_nick = task.get("author_nick") or f"ID {task_author}"
-        return False, f"Изменять задание может только автор, который его опубликовал ({author_nick})"
+        return False, err_msg
 
     import datetime
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -452,7 +481,7 @@ def update_task(task_id: int, subject: str, description: str, due_date: str, use
         SET subject = ?, description = ?, due_date = ?,
             last_edited_by = ?, last_edited_by_name = ?, last_edited_at = ?
         WHERE id = ?
-    """, (subject, description, due_date, user_id, clean_editor_name, now_str, task_id))
+    """, (subject, description, due_date, uid, clean_editor_name, now_str, task_id))
     conn.commit()
     conn.close()
     return True, "Задание успешно обновлено"
@@ -461,6 +490,13 @@ def delete_task(task_id: int, user_id: Optional[int] = None) -> tuple[bool, str]
     if is_using_supabase():
         return supabase_db.delete_task(task_id, user_id)
 
+    try:
+        uid_chk = int(user_id or 0)
+    except (TypeError, ValueError):
+        uid_chk = 0
+    if uid_chk <= 0:
+        return False, "Требуется авторизация пользователя"
+
     task = get_task_by_id(task_id)
     if not task:
         return True, "Задание уже удалено"
@@ -468,12 +504,11 @@ def delete_task(task_id: int, user_id: Optional[int] = None) -> tuple[bool, str]
     conn = sqlite3.connect(DB_NAME, timeout=15.0)
     cursor = conn.cursor()
 
-    # Проверка прав: удалять может автор задания или администратор
-    task_author = task.get("user_id")
-    if user_id and task_author and int(task_author) != int(user_id) and not _is_sqlite_admin(cursor, user_id):
+    allowed, _, err_msg = _authorize_sqlite_task_actor(cursor, task, uid_chk, "Удалять")
+    if not allowed:
         conn.close()
-        author_nick = task.get("author_nick") or f"ID {task_author}"
-        return False, f"Удалять задание может только автор, который его опубликовал ({author_nick})"
+        return False, err_msg
+
     cursor.execute("DELETE FROM task_materials WHERE task_id = ?", (task_id,))
     cursor.execute("DELETE FROM user_completions WHERE task_id = ?", (task_id,))
     cursor.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
@@ -481,12 +516,41 @@ def delete_task(task_id: int, user_id: Optional[int] = None) -> tuple[bool, str]
     conn.close()
     return True, "Задание удалено"
 
-def delete_material(material_id: int) -> bool:
+def delete_material(material_id: int, user_id: Optional[int] = None) -> bool:
     if is_using_supabase():
-        return supabase_db.delete_material(material_id)
+        return supabase_db.delete_material(material_id, user_id)
+
+    try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        uid = 0
+    if uid <= 0:
+        return False
 
     conn = sqlite3.connect(DB_NAME, timeout=15.0)
     cursor = conn.cursor()
+    cursor.execute(
+        "SELECT id, task_id, uploader_id, caption FROM task_materials WHERE id = ?",
+        (material_id,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return False
+
+    _, task_id, uploader_id, caption = row
+    cap = str(caption or "")
+    if cap.startswith(_INTERNAL_MATERIAL_PREFIXES) or cap.startswith("[COMMENT]"):
+        conn.close()
+        return False
+
+    if not _is_sqlite_admin(cursor, uid) and int(uploader_id or 0) != uid:
+        cursor.execute("SELECT user_id FROM tasks WHERE id = ?", (task_id,))
+        t_row = cursor.fetchone()
+        if not t_row or int(t_row[0] or 0) != uid:
+            conn.close()
+            return False
+
     cursor.execute("DELETE FROM task_materials WHERE id = ?", (material_id,))
     conn.commit()
     conn.close()
@@ -1215,16 +1279,20 @@ def get_comments_count_batch(task_ids: List[int]) -> Dict[int, int]:
         return {tid: 0 for tid in task_ids}
 
 def delete_task_comment(comment_id: Any, user_id: int = 0) -> bool:
-    """Удаляет комментарий."""
+    """Удаляет комментарий (с обязательной проверкой авторства/админа)."""
     if isinstance(comment_id, dict):
         comment_id = comment_id.get("id", 0)
     try:
         comment_id = int(comment_id)
+        uid = int(user_id or 0)
     except (ValueError, TypeError):
         return False
 
+    if comment_id <= 0 or uid <= 0:
+        return False
+
     if is_using_supabase():
-        res = supabase_db.delete_task_comment(comment_id, user_id)
+        res = supabase_db.delete_task_comment(comment_id, uid)
         if res:
             try:
                 conn = sqlite3.connect(DB_NAME, timeout=15.0)
@@ -1235,18 +1303,18 @@ def delete_task_comment(comment_id: Any, user_id: int = 0) -> bool:
             except Exception:
                 pass
             return True
+        return False
 
     try:
         conn = sqlite3.connect(DB_NAME, timeout=15.0)
         cursor = conn.cursor()
-        if user_id > 0:
-            is_admin = _is_sqlite_admin(cursor, user_id)
-            if not is_admin:
-                cursor.execute("SELECT user_id FROM task_comments WHERE id = ?", (comment_id,))
-                c_row = cursor.fetchone()
-                if not c_row or c_row[0] != user_id:
-                    conn.close()
-                    return False
+        is_admin = _is_sqlite_admin(cursor, uid)
+        if not is_admin:
+            cursor.execute("SELECT user_id FROM task_comments WHERE id = ?", (comment_id,))
+            c_row = cursor.fetchone()
+            if not c_row or int(c_row[0] or 0) != uid:
+                conn.close()
+                return False
         cursor.execute("DELETE FROM task_comments WHERE id = ?", (comment_id,))
         conn.commit()
         conn.close()
