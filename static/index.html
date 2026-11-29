@@ -4337,17 +4337,36 @@
       const map = getReadCommentsMap();
       const now = Date.now();
       let changed = false;
+      const toBackfill = [];
       for (const t of tasks) {
         if (!t || !t.id || typeof t.seen_comments !== 'number') continue;
         const k = String(t.id);
-        if ((now - (_pendingReadSyncAt[k] || 0)) < 5000) continue;
-        const srvSeen = Math.max(0, Number(t.seen_comments) || 0);
-        if (Number(map[k] ?? -1) !== srvSeen) {
-          map[k] = srvSeen;
+        const total = Math.max(0, Number(t.comments_count) || 0);
+        const rawLocal = Math.max(0, Number(map[k]) || 0);
+        const clampedLocal = Math.min(total, rawLocal);
+        const clampedSrv = Math.min(total, Math.max(0, Number(t.seen_comments) || 0));
+
+        if ((now - (_pendingReadSyncAt[k] || 0)) < 5000) {
+          if (rawLocal !== clampedLocal) {
+            map[k] = clampedLocal;
+            changed = true;
+          }
+          continue;
+        }
+
+        const merged = Math.max(clampedLocal, clampedSrv);
+        if (Number(map[k] ?? 0) !== merged) {
+          map[k] = merged;
           changed = true;
+        }
+        if (clampedLocal > clampedSrv && merged > 0) {
+          toBackfill.push([t.id, merged]);
         }
       }
       if (changed) saveReadCommentsMap(map);
+      if (toBackfill.length > 0) {
+        toBackfill.forEach(([tid, cnt]) => markTaskCommentsRead(tid, cnt, true));
+      }
       return changed;
     }
 
@@ -4355,20 +4374,19 @@
       if (!readMap || typeof readMap !== 'object') return false;
       const map = getReadCommentsMap();
       const now = Date.now();
+      const totalsById = new Map();
+      for (const t of (allTasks || [])) {
+        totalsById.set(String(t.id), Math.max(0, Number(t.comments_count) || 0));
+      }
       let changed = false;
       for (const [k, rawVal] of Object.entries(readMap)) {
         if ((now - (_pendingReadSyncAt[k] || 0)) < 5000) continue;
         const srvSeen = Math.max(0, Number(rawVal) || 0);
-        if (Number(map[k] ?? -1) !== srvSeen) {
-          map[k] = srvSeen;
-          changed = true;
-        }
-      }
-      // Если на другом устройстве прочитано больше 0, а локально было неактуально — поддерживаем и сброс
-      for (const t of (allTasks || [])) {
-        const k = String(t.id);
-        if (!(k in readMap) && (now - (_pendingReadSyncAt[k] || 0)) >= 5000 && Number(map[k] || 0) > 0 && typeof t.seen_comments === 'number') {
-          map[k] = Math.max(0, Number(t.seen_comments) || 0);
+        const localSeen = Math.max(0, Number(map[k]) || 0);
+        const maxAllowed = totalsById.has(k) ? totalsById.get(k) : srvSeen;
+        const merged = Math.min(maxAllowed, Math.max(localSeen, srvSeen));
+        if (merged > localSeen) {
+          map[k] = merged;
           changed = true;
         }
       }

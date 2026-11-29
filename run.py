@@ -4,7 +4,7 @@ import sys
 import logging
 import uvicorn
 from contextlib import asynccontextmanager
-from server import app
+from server import app, on_startup_tasks, on_shutdown_tasks
 from bot import (
     dp, bot,
     send_scheduled_reminder,
@@ -62,6 +62,10 @@ async def render_keep_alive_task():
 async def lifespan(fastapi_app):
     logger.info("🚀 Starting 10th Grade Homework Portal & Bot...")
     init_db()
+    try:
+        await on_startup_tasks()
+    except Exception as st_err:
+        logger.warning(f"Startup tasks note: {st_err}")
 
     # 1. Start reminder scheduler (checks every minute for daily 18:00 reminder in TARGET_TZ)
     try:
@@ -105,6 +109,10 @@ async def lifespan(fastapi_app):
         if bot and hasattr(bot, 'session') and bot.session:
             await bot.session.close()
         scheduler.shutdown(wait=False)
+        try:
+            await on_shutdown_tasks()
+        except Exception as sh_err:
+            logger.warning(f"Shutdown flush note: {sh_err}")
         logger.info("👋 All services stopped cleanly")
 
 app.router.lifespan_context = lifespan

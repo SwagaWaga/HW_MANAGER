@@ -1117,7 +1117,7 @@ async def api_mark_comment_read(req: CommentReadRequest):
     if not req.user_id or int(req.user_id) <= 0 or int(req.user_id) == 12345 or int(req.task_id) <= 0:
         return {"status": "ok", "saved": False}
     rmap = _set_user_task_read(req.user_id, req.task_id, req.seen_count)
-    asyncio.create_task(asyncio.to_thread(_persist_read_state_sync))
+    await asyncio.to_thread(_persist_read_state_sync)
     return {"status": "ok", "saved": True, "read_map": {str(k): v for k, v in rmap.items()}}
 
 
@@ -1154,7 +1154,7 @@ async def api_add_task_comment(task_id: int, data: CommentCreate):
     if data.user_id and int(data.user_id) > 0 and int(data.user_id) != 12345:
         all_c = await asyncio.to_thread(get_task_comments, task_id)
         _set_user_task_read(data.user_id, task_id, len(all_c))
-        asyncio.create_task(asyncio.to_thread(_persist_read_state_sync))
+        await asyncio.to_thread(_persist_read_state_sync)
     return {"status": "ok", "comment": created}
 
 @app.delete("/api/comments/{comment_id}")
