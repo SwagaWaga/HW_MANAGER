@@ -1,4 +1,4 @@
-const SW_VERSION = 'v1.0.16';
+const SW_VERSION = 'v1.0.18';
 const SHELL_CACHE = `hw-portal-shell-${SW_VERSION}`;
 const RUNTIME_CACHE = `hw-portal-runtime-${SW_VERSION}`;
 const API_CACHE = `hw-portal-api-${SW_VERSION}`;
@@ -25,7 +25,8 @@ self.addEventListener('install', (event) => {
     );
     const runtime = await caches.open(RUNTIME_CACHE);
     await Promise.allSettled([
-      runtime.add(new Request('https://cdn.tailwindcss.com/3.4.17', { mode: 'no-cors' }))
+      runtime.add(new Request('https://cdn.tailwindcss.com/3.4.17', { mode: 'no-cors' })),
+      runtime.add(new Request('https://telegram.org/js/telegram-web-app.js', { mode: 'no-cors' }))
     ]);
   })());
   self.skipWaiting();
@@ -64,18 +65,67 @@ function isCacheableResponse(res) {
   return Boolean(res && (res.status === 200 || res.type === 'opaque'));
 }
 
-async function networkFirst(request, cacheName, fallbackKey = null) {
+async function fetchWithTimeout(request, timeoutMs = 4500) {
+  if (!timeoutMs || timeoutMs <= 0 || typeof AbortController === 'undefined') {
+    return fetch(request);
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => {
+    try { ctrl.abort(); } catch (e) {}
+  }, timeoutMs);
   try {
-    const res = await fetch(request);
-    if (isCacheableResponse(res) && !res.redirected) {
-      const cache = await caches.open(cacheName);
-      cache.put(fallbackKey || request, res.clone()).catch(() => {});
+    return await fetch(request, { signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function buildColdStartWakeResponse() {
+  const closeTag = '</scr' + 'ipt>';
+  const html = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>ДЗ Портал • Запуск</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d223b;color:#f4f7fb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;text-align:center;padding:24px}.box{max-width:320px}.sp{width:34px;height:34px;border-radius:999px;border:3px solid rgba(56,189,248,.22);border-top-color:#38bdf8;margin:0 auto 14px;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}h1{font-size:17px;margin:0 0 6px}p{font-size:13px;color:rgba(226,232,240,.75);margin:0 0 14px}button{border:0;border-radius:999px;padding:10px 18px;background:#2077cf;color:#fff;font-weight:700;font-size:13px;cursor:pointer}</style></head><body><div class="box"><div class="sp"></div><h1>Запускаем ДЗ Портал...</h1><p>Сервер просыпается после паузы. Страница откроется автоматически через пару секунд.</p><button onclick="location.reload()">Обновить сейчас</button></div><script>let t=0;async function poll(){t++;try{const r=await fetch('/',{cache:'no-store'});if(r&&r.ok){location.replace('/');return;}}catch(e){}if(t<25)setTimeout(poll,1800);}setTimeout(poll,1400);${closeTag}</body></html>`;
+  return new Response(html, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store'
+    }
+  });
+}
+
+async function networkFirst(request, cacheName, fallbackKey = null, event = null, options = {}) {
+  const isNav = Boolean(options.isNavigation);
+  const cache = await caches.open(cacheName);
+  const cached = (await cache.match(fallbackKey || request)) || (await caches.match(request));
+  const timeoutMs = options.timeoutMs || (cached ? (isNav ? 2400 : 4000) : (isNav ? 7500 : 8000));
+
+  try {
+    const netPromise = fetchWithTimeout(request, timeoutMs).then((res) => {
+      if (isCacheableResponse(res) && !res.redirected) {
+        cache.put(fallbackKey || request, res.clone()).catch(() => {});
+      }
+      return res;
+    });
+
+    if (cached && event && event.waitUntil) {
+      // Если сеть долгая, фоново всё равно догреваем кэш, пока пользователь уже видит UI
+      const bgWake = fetch(request).then((res) => {
+        if (isCacheableResponse(res) && !res.redirected) {
+          cache.put(fallbackKey || request, res.clone()).catch(() => {});
+        }
+      }).catch(() => {});
+      event.waitUntil(bgWake);
+    }
+
+    const res = await netPromise;
+    // Не отдаём сырую 502/503/504 страницу прокси, если есть локальный кэш или экран автозапуска
+    if (res && res.status >= 500) {
+      if (cached) return cached;
+      if (isNav) return buildColdStartWakeResponse();
     }
     return res;
   } catch (err) {
-    const cache = await caches.open(cacheName);
-    const cached = (await cache.match(fallbackKey || request)) || (await caches.match(request));
     if (cached) return cached;
+    if (isNav) return buildColdStartWakeResponse();
     throw err;
   }
 }
@@ -91,10 +141,10 @@ async function cacheFirst(request, cacheName) {
   return res;
 }
 
-async function staleWhileRevalidate(request, cacheName, event) {
+async function staleWhileRevalidate(request, cacheName, event, timeoutMs = 4000) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
-  const networkPromise = fetch(request)
+  const networkPromise = fetchWithTimeout(request, cached ? 6000 : timeoutMs)
     .then((res) => {
       if (isCacheableResponse(res) && (!res.redirected || res.type === 'opaque' || res.type === 'cors')) {
         cache.put(request, res.clone()).catch(() => {});
@@ -136,19 +186,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. HTML-навигация — Network-First с оффлайн-фолбэком только для HTML-страницы (не для /api/ и /uploads/)
+  // 1. HTML-навигация — Network-First с таймаутом и fallback на кэш (защита от 502/висящего cold-start)
   const isPageNavigation =
     (request.mode === 'navigate' && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/uploads/')) ||
     (url.origin === self.location.origin && url.pathname === '/');
   if (isPageNavigation) {
     event.respondWith(
-      networkFirst(request, SHELL_CACHE, '/').catch(async () => {
-        const shell = await caches.open(SHELL_CACHE);
-        return (await shell.match('/')) || new Response('Оффлайн. Подключитесь к интернету.', {
-          status: 503,
-          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-        });
-      })
+      networkFirst(request, SHELL_CACHE, '/', event, { isNavigation: true }).catch(() => buildColdStartWakeResponse())
     );
     return;
   }
@@ -165,7 +209,7 @@ self.addEventListener('fetch', (event) => {
         );
       } else {
         event.respondWith(
-          networkFirst(request, MEDIA_CACHE).catch(() =>
+          networkFirst(request, MEDIA_CACHE, null, event, { timeoutMs: 8000 }).catch(() =>
             new Response('Материал недоступен оффлайн', { status: 503 })
           )
         );
@@ -175,7 +219,7 @@ self.addEventListener('fetch', (event) => {
 
     if (url.pathname.startsWith('/api/') || url.pathname === '/health' || url.pathname === '/ping') {
       event.respondWith(
-        networkFirst(request, API_CACHE).catch(() => {
+        networkFirst(request, API_CACHE, null, event, { timeoutMs: 6500 }).catch(() => {
           if (url.pathname === '/api/status' || url.pathname === '/health' || url.pathname === '/ping') {
             return new Response(JSON.stringify({ status: 'offline', backend: 'cache' }), {
               status: 200,

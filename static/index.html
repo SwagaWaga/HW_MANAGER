@@ -7435,22 +7435,68 @@
     });
 
     // ========================================================
-    // ⚡ МГНОВЕННАЯ ЗАГРУЗКА Д/З (SWR КЭШ БЕЗ ЗАГРУЗОЧНОГО ЭКРАНА)
+    // ⚡ МГНОВЕННАЯ ЗАГРУЗКА Д/З (SWR КЭШ + АВТОПОВТОР ПРИ СТАРТЕ СЕРВЕРА)
     // ========================================================
+    const APP_BOOT_MS = Date.now();
     let bootCachedTasksJson = '';
     let tasksSyncedFromServer = false;
     let pendingTasksFetch = null;
 
-    function fetchTasksPayload() {
+    async function _fetchWithTimeout(url, options = {}, timeoutMs = 9000) {
+      if (typeof AbortController === 'undefined') {
+        return fetch(url, options);
+      }
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => {
+        try { ctrl.abort(); } catch (e) {}
+      }, timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: ctrl.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function fetchTasksPayload(opts = {}) {
       if (pendingTasksFetch) return pendingTasksFetch;
-      pendingTasksFetch = fetch(`/api/tasks?user_id=${userId || 0}&include_completed=1`)
-        .then(res => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.json();
-        })
-        .finally(() => {
-          pendingTasksFetch = null;
-        });
+      const onRetryNotice = typeof opts.onRetry === 'function' ? opts.onRetry : null;
+      pendingTasksFetch = (async () => {
+        const retryDelays = [700, 1400, 2500, 4000];
+        let lastErr = null;
+        for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+          try {
+            const res = await _fetchWithTimeout(
+              `/api/tasks?user_id=${userId || 0}&include_completed=1`,
+              { cache: 'no-store' },
+              attempt === 0 ? 7500 : 10000
+            );
+            if (!res.ok) {
+              const err = new Error(`HTTP ${res.status}`);
+              err.status = res.status;
+              throw err;
+            }
+            const data = await res.json();
+            if (!Array.isArray(data)) {
+              throw new Error('Invalid tasks payload');
+            }
+            return data;
+          } catch (err) {
+            lastErr = err;
+            const status = Number(err?.status || 0);
+            const transient = status === 0 || status >= 500 || status === 429;
+            if (!transient || attempt >= retryDelays.length) {
+              throw err;
+            }
+            if (onRetryNotice) {
+              try { onRetryNotice(attempt + 1, retryDelays.length + 1); } catch (e) {}
+            }
+            await new Promise(r => setTimeout(r, retryDelays[attempt]));
+          }
+        }
+        throw lastErr || new Error('Failed to fetch tasks');
+      })().finally(() => {
+        pendingTasksFetch = null;
+      });
       return pendingTasksFetch;
     }
 
@@ -7473,8 +7519,21 @@
 
     async function loadTasks(opts = {}) {
       const isInitialSync = Boolean(opts.initial && bootCachedTasksJson);
+      const container = document.getElementById('tasks-container');
       try {
-        const freshTasks = await fetchTasksPayload();
+        const freshTasks = await fetchTasksPayload({
+          onRetry: (retryNum) => {
+            if (!isInitialSync && container && allTasks.length === 0 && retryNum >= 1) {
+              container.innerHTML = `
+                <div class="text-center py-12 px-4 rounded-[24px] glossy-card text-slate-500 dark:text-slate-400 text-sm max-w-sm mx-auto shadow-sm">
+                  <div class="w-8 h-8 mx-auto mb-3 rounded-full border-2 border-[#2077cf]/30 border-t-[#2077cf] animate-spin"></div>
+                  <p class="font-bold text-slate-800 dark:text-slate-200">Подключаемся к серверу...</p>
+                  <p class="text-xs text-slate-500 mt-1">Сервер просыпается, загружаем задания автоматически</p>
+                </div>`;
+            }
+          }
+        });
+        const wasUnsynced = !tasksSyncedFromServer;
         tasksSyncedFromServer = true;
         const freshJson = JSON.stringify(freshTasks);
 
@@ -7483,6 +7542,10 @@
         } catch (e) {}
 
         const readChanged = mergeServerReadStateFromTasks(freshTasks);
+
+        if (wasUnsynced && !sessionStorage.getItem(`hw_user_synced_${userId}`)) {
+          syncUserInfo(true);
+        }
 
         // Пропускаем лишний перерендер при первом запуске, если список и прочитанность не изменились
         if (isInitialSync && freshJson === bootCachedTasksJson && !readChanged) {
@@ -7497,16 +7560,23 @@
         renderWorkloadRibbon();
       } catch (err) {
         console.error("Error in loadTasks:", err);
-        if (!isInitialSync) {
-          document.getElementById('tasks-container').innerHTML = `
+        if (!isInitialSync && allTasks.length === 0 && container) {
+          container.innerHTML = `
             <div class="text-center py-12 px-4 rounded-[24px] glossy-card text-slate-500 dark:text-slate-400 text-sm max-w-sm mx-auto shadow-sm">
               <div class="w-10 h-10 mx-auto mb-2 text-amber-500">${ICONS.note}</div>
               <p class="font-bold text-slate-800 dark:text-slate-200">Не удалось загрузить задания</p>
-              <p class="text-xs text-slate-500 mt-1">Проверьте подключение к серверу</p>
+              <p class="text-xs text-slate-500 mt-1">Сервер долго отвечает — нажмите кнопку ниже</p>
+              <button type="button" onclick="loadTasks()" class="mt-4 px-4 py-2 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold active:scale-95 transition">Повторить сейчас</button>
             </div>`;
         }
       }
     }
+
+    window.addEventListener('online', () => {
+      if (!tasksSyncedFromServer && typeof loadTasks === 'function') {
+        loadTasks({ initial: Boolean(allTasks.length > 0) });
+      }
+    }, { passive: true });
 
     // Синхронизация данных профиля и роли (не чаще 1 раза в 10 минут на сессию)
     async function syncUserInfo(force = false) {
@@ -9769,6 +9839,29 @@
 
     function applyPwaAutoUpdate() {
       if (pwaReloadTriggered) return;
+      // Не перезагружаем страницу циклически или посреди первого холодного запуска
+      try {
+        const lastReloadTs = parseInt(sessionStorage.getItem('hw_last_pwa_reload_ts') || '0', 10);
+        if (lastReloadTs && (Date.now() - lastReloadTs) < 15000) {
+          return;
+        }
+      } catch (e) {}
+
+      const bootAgeMs = Date.now() - APP_BOOT_MS;
+      if (bootAgeMs < 3500 && !tasksSyncedFromServer) {
+        if (!pwaReloadPending) {
+          pwaReloadPending = true;
+          const bootWaitTimer = setInterval(() => {
+            if (tasksSyncedFromServer || (Date.now() - APP_BOOT_MS) >= 4000) {
+              clearInterval(bootWaitTimer);
+              pwaReloadPending = false;
+              applyPwaAutoUpdate();
+            }
+          }, 400);
+        }
+        return;
+      }
+
       if (_hasActiveDraftModal()) {
         if (!pwaReloadPending) {
           pwaReloadPending = true;
@@ -9776,6 +9869,7 @@
           const waitTimer = setInterval(() => {
             if (!_hasActiveDraftModal()) {
               clearInterval(waitTimer);
+              pwaReloadPending = false;
               applyPwaAutoUpdate();
             }
           }, 1000);
@@ -9783,6 +9877,7 @@
         return;
       }
       pwaReloadTriggered = true;
+      try { sessionStorage.setItem('hw_last_pwa_reload_ts', String(Date.now())); } catch (e) {}
       showToast('✨ Установлена новая версия приложения', 'info', 900);
       setTimeout(() => {
         try { window.location.reload(); } catch (e) {}
@@ -9821,6 +9916,8 @@
       } catch (e) {}
     }
 
+    const CLIENT_APP_VERSION = 'v1.0.18';
+
     function registerPwaServiceWorker() {
       if (!('serviceWorker' in navigator)) {
         // Фолбэк авто-обновления по /api/app-version (например, iOS WebView без SW)
@@ -9832,14 +9929,25 @@
       }
 
       const hadController = Boolean(navigator.serviceWorker.controller);
+      let swReportedSameVersion = false;
 
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (hadController) applyPwaAutoUpdate();
+        if (!hadController) return;
+        setTimeout(() => {
+          if (swReportedSameVersion) return;
+          checkPwaForUpdates(true);
+        }, 350);
       });
 
       navigator.serviceWorker.addEventListener('message', (event) => {
-        if (event.data?.type === 'SW_UPDATED' && hadController) {
-          applyPwaAutoUpdate();
+        if (event.data?.type === 'SW_UPDATED') {
+          if (event.data.version === CLIENT_APP_VERSION) {
+            swReportedSameVersion = true;
+            return;
+          }
+          if (hadController) {
+            applyPwaAutoUpdate();
+          }
         }
       });
 

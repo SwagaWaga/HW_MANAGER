@@ -33,9 +33,9 @@ scheduler = AsyncIOScheduler(timezone=TARGET_TZ)
 async def render_keep_alive_task():
     """
     Self-pinger to prevent free hosting (such as Render.com) from spinning down
-    after 15 minutes of inactivity. Pings every 5 minutes.
+    after 15 minutes of inactivity. Non-blocking async pings every 4 minutes.
     """
-    await asyncio.sleep(20)
+    await asyncio.sleep(10)
     render_hostname = os.getenv("RENDER_EXTERNAL_HOSTNAME")
     render_url = (
         os.getenv("RENDER_EXTERNAL_URL")
@@ -46,17 +46,17 @@ async def render_keep_alive_task():
         logger.info(f"ℹ️ Keep-Alive self-pinger idle (local dev mode or no public URL: {render_url})")
         return
 
+    import httpx
     ping_url = render_url.rstrip("/") + "/ping"
-    logger.info(f"🔄 Keep-Alive self-pinger ACTIVE for: {ping_url} (interval: 300s / 5min)")
-    while True:
-        try:
-            import urllib.request
-            req = urllib.request.Request(ping_url, headers={"User-Agent": "HW-KeepAlive-Worker/2.0"})
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                logger.info(f"⚡ Keep-alive ping sent to {ping_url} -> HTTP {resp.status} (Instance stays awake)")
-        except Exception as e:
-            logger.warning(f"⚠️ Keep-alive ping note: {e}")
-        await asyncio.sleep(300)
+    logger.info(f"🔄 Keep-Alive self-pinger ACTIVE for: {ping_url} (interval: 240s / 4min)")
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        while True:
+            try:
+                resp = await client.get(ping_url, headers={"User-Agent": "HW-KeepAlive-Worker/2.0"})
+                logger.info(f"⚡ Keep-alive ping sent to {ping_url} -> HTTP {resp.status_code} (Instance stays awake)")
+            except Exception as e:
+                logger.warning(f"⚠️ Keep-alive ping note: {e}")
+            await asyncio.sleep(240)
 
 @asynccontextmanager
 async def lifespan(fastapi_app):
@@ -69,23 +69,33 @@ async def lifespan(fastapi_app):
 
     # 1. Start reminder scheduler (checks every minute for daily 18:00 reminder in TARGET_TZ)
     try:
-        # Поминутная проверка ежедневного авто-напоминания в 18:00 (и групповых напоминаний)
         scheduler.add_job(check_and_send_minutely_reminders, 'cron', minute='*', misfire_grace_time=60)
         scheduler.start()
         logger.info(f"⏰ Scheduler started (daily reminder at 18:00 in {TARGET_TZ})")
     except Exception as e:
         logger.warning(f"Scheduler note: {e}")
 
-    # 2. Start Telegram Bot polling in the background (if BOT_TOKEN is set)
+    # 2. Start Telegram Bot polling in the background with auto-recovery
     bot_task = None
     if bot:
-        async def run_bot_polling():
+        async def _sync_bot_bg():
             try:
-                await bot.delete_webhook(drop_pending_updates=False)
                 await sync_bot_profile()
-                await dp.start_polling(bot, handle_signals=False)
-            except Exception as bot_err:
-                logger.warning(f"⚠️ Telegram Bot polling note: {bot_err}")
+            except Exception as sync_err:
+                logger.warning(f"⚠️ Telegram profile sync note: {sync_err}")
+
+        async def run_bot_polling():
+            asyncio.create_task(_sync_bot_bg())
+            while True:
+                try:
+                    await bot.delete_webhook(drop_pending_updates=False)
+                    await dp.start_polling(bot, handle_signals=False)
+                    break
+                except asyncio.CancelledError:
+                    raise
+                except Exception as bot_err:
+                    logger.warning(f"⚠️ Telegram Bot polling retry in 5s: {bot_err}")
+                    await asyncio.sleep(5)
 
         bot_task = asyncio.create_task(run_bot_polling())
         logger.info("🤖 Telegram Bot polling started in background")

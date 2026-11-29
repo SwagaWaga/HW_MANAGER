@@ -25,6 +25,7 @@ try:
         get_user,
         get_all_users,
         is_using_supabase,
+        is_feed_temporarily_unavailable,
         get_notification_prefs,
         upsert_notification_prefs,
         get_leaderboard,
@@ -64,6 +65,7 @@ except ImportError:
         get_user,
         get_all_users,
         is_using_supabase,
+        is_feed_temporarily_unavailable,
         get_notification_prefs,
         upsert_notification_prefs,
         get_leaderboard,
@@ -241,14 +243,26 @@ async def run_periodic_analytics_flush():
 # ─────────────────────────────────────────────────────────────
 # ФОНОВАЯ АВТОМАТИЧЕСКАЯ ОЧИСТКА ЗАДАНИЙ СТАРШЕ 30 ДНЕЙ
 # ─────────────────────────────────────────────────────────────
+async def _background_startup_warmup():
+    """Не блокирует открытие порта Uvicorn: гидратация снимков и прогрев Supabase кэшей в фоне."""
+    try:
+        await asyncio.gather(
+            asyncio.to_thread(_hydrate_analytics),
+            asyncio.to_thread(_hydrate_feedback),
+            asyncio.to_thread(_hydrate_read_state),
+        )
+    except Exception as hyd_err:
+        logger.warning(f"Startup hydration warning: {hyd_err}")
+    await _prewarm_backend_caches()
+
+
 @app.on_event("startup")
 async def on_startup_tasks():
-    await asyncio.gather(
-        asyncio.to_thread(_hydrate_analytics),
-        asyncio.to_thread(_hydrate_feedback),
-        asyncio.to_thread(_hydrate_read_state),
-    )
-    asyncio.create_task(_prewarm_backend_caches())
+    try:
+        await asyncio.to_thread(_get_cached_index_payload)
+    except Exception:
+        pass
+    asyncio.create_task(_background_startup_warmup())
     asyncio.create_task(run_periodic_cleanup_loop())
     asyncio.create_task(run_periodic_analytics_flush())
 
@@ -261,6 +275,7 @@ async def on_shutdown_tasks():
 
 async def run_periodic_cleanup_loop():
     """Фоновый цикл автоочистки устаревших заданий (> 30 дней) каждые 12 часов."""
+    await asyncio.sleep(30)
     while True:
         try:
             cleaned = await asyncio.to_thread(cleanup_old_tasks, 30)
@@ -752,8 +767,14 @@ def get_db_status():
     }
 
 @app.get("/api/tasks")
-def get_tasks(request: Request, user_id: int, include_completed: bool = False):
+def get_tasks(request: Request, user_id: int = 0, include_completed: bool = False):
     results = get_tasks_with_details(user_id, include_completed=include_completed)
+    if not results and is_feed_temporarily_unavailable():
+        raise HTTPException(
+            status_code=503,
+            detail="База данных просыпается, повторите через секунду",
+            headers={"Retry-After": "2"},
+        )
     if include_completed and user_id and int(user_id) > 0 and int(user_id) != 12345:
         read_map = _get_user_read_map(int(user_id))
         enriched = []

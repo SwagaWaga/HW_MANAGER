@@ -22,6 +22,7 @@ SUPABASE_URL = raw_url.split("/rest/v1")[0].rstrip("/") if raw_url else ""
 SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")
 
 _client = None
+_LAST_FEED_UNAVAILABLE = False
 
 # Потокобезопасные кэши в RAM для снижения задержки и нагрузки на Supabase
 _CACHE_LOCK = threading.RLock()
@@ -35,6 +36,17 @@ _USER_CACHE: Dict[int, Tuple[float, Dict[str, Any]]] = {}
 _USERS_MAP_CACHE: Dict[str, Any] = {"ts": 0.0, "data": {}}
 _KNOWN_USERS: Set[int] = set()
 
+
+def was_last_feed_unavailable() -> bool:
+    return bool(_LAST_FEED_UNAVAILABLE)
+
+
+def _reset_supabase_client() -> None:
+    global _client
+    with _CACHE_LOCK:
+        _client = None
+
+
 def invalidate_feed_cache(user_id: Optional[int] = None) -> None:
     """Сбрасывает кэш общей ленты заданий/материалов (и опционально кэш выполнений пользователя)."""
     with _CACHE_LOCK:
@@ -44,19 +56,20 @@ def invalidate_feed_cache(user_id: Optional[int] = None) -> None:
 
 def get_supabase_client():
     global _client
-    if _client is not None:
-        return _client
-    
-    if not SUPABASE_URL or not SUPABASE_KEY:
-        return None
-    
-    try:
-        from supabase import create_client, Client
-        _client = create_client(SUPABASE_URL, SUPABASE_KEY)
-        return _client
-    except Exception as e:
-        logger.error(f"Error initializing Supabase client: {e}")
-        return None
+    with _CACHE_LOCK:
+        if _client is not None:
+            return _client
+
+        if not SUPABASE_URL or not SUPABASE_KEY:
+            return None
+
+        try:
+            from supabase import create_client
+            _client = create_client(SUPABASE_URL, SUPABASE_KEY)
+            return _client
+        except Exception as e:
+            logger.error(f"Error initializing Supabase client: {e}")
+            return None
 
 def is_supabase_configured() -> bool:
     return bool(SUPABASE_URL and SUPABASE_KEY and get_supabase_client() is not None)
@@ -268,6 +281,7 @@ def _get_cached_feed_and_completions(
     force_refresh: bool = False,
 ) -> Tuple[Optional[Dict[str, Any]], Set[int]]:
     """Загружает общую ленту (tasks + task_materials + users) и выполнения пользователя параллельно с RAM-кэшем."""
+    global _LAST_FEED_UNAVAILABLE
     client = get_supabase_client()
     if not client:
         return None, set()
@@ -282,132 +296,146 @@ def _get_cached_feed_and_completions(
         cached_users_map = dict(_USERS_MAP_CACHE["data"])
 
     if feed_ok and comp_ok:
+        _LAST_FEED_UNAVAILABLE = False
         return feed, comp_entry["ids"]
 
-    try:
-        def _fetch_completions():
-            comp_res = client.table("user_completions").select("task_id").eq("user_id", user_id).execute()
-            return {row["task_id"] for row in (comp_res.data or [])}
+    last_err = None
+    for attempt in range(2):
+        client = get_supabase_client()
+        if not client:
+            break
+        try:
+            def _fetch_completions():
+                comp_res = client.table("user_completions").select("task_id").eq("user_id", user_id).execute()
+                return {row["task_id"] for row in (comp_res.data or [])}
 
-        def _fetch_tasks_plain():
-            res = client.table("tasks").select("*").order("due_date", desc=False).execute()
-            return res.data or []
+            def _fetch_tasks_plain():
+                res = client.table("tasks").select("*").order("due_date", desc=False).execute()
+                return res.data or []
 
-        def _fetch_materials_plain():
-            res = client.table("task_materials").select("id, task_id, caption, uploader_id").order("id").execute()
-            return res.data or []
+            def _fetch_materials_plain():
+                res = client.table("task_materials").select("id, task_id, caption, uploader_id").order("id").execute()
+                return res.data or []
 
-        def _fetch_users_plain():
-            res = client.table("users").select("id, telegram_nick, full_name, role, class_name, created_at").execute()
-            return res.data or []
+            def _fetch_users_plain():
+                res = client.table("users").select("id, telegram_nick, full_name, role, class_name, created_at").execute()
+                return res.data or []
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            f_comp = pool.submit(_fetch_completions) if not comp_ok else None
-            f_tasks = pool.submit(_fetch_tasks_plain) if not feed_ok else None
-            f_mats = pool.submit(_fetch_materials_plain) if not feed_ok else None
-            f_users = pool.submit(_fetch_users_plain) if (not feed_ok and not umap_ok) else None
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                f_comp = pool.submit(_fetch_completions) if not comp_ok else None
+                f_tasks = pool.submit(_fetch_tasks_plain) if not feed_ok else None
+                f_mats = pool.submit(_fetch_materials_plain) if not feed_ok else None
+                f_users = pool.submit(_fetch_users_plain) if (not feed_ok and not umap_ok) else None
 
-            if f_comp is not None:
-                completed_ids = f_comp.result()
-                with _CACHE_LOCK:
-                    _COMPLETIONS_CACHE[user_id] = {"ts": time.monotonic(), "ids": completed_ids}
-            else:
-                completed_ids = set(comp_entry["ids"]) if comp_entry else set()
-
-            if not feed_ok:
-                tasks_rows = f_tasks.result()
-                mats_rows = f_mats.result()
-                if f_users is not None:
-                    u_rows = f_users.result()
-                    users_map = {u["id"]: u for u in u_rows if "id" in u}
+                if f_comp is not None:
+                    completed_ids = f_comp.result()
                     with _CACHE_LOCK:
-                        _USERS_MAP_CACHE["data"] = users_map
-                        _USERS_MAP_CACHE["ts"] = time.monotonic()
-                        _KNOWN_USERS.update(users_map.keys())
+                        _COMPLETIONS_CACHE[user_id] = {"ts": time.monotonic(), "ids": completed_ids}
                 else:
-                    users_map = cached_users_map
-                    needed_uids = set()
-                    for r in tasks_rows:
-                        if r.get("user_id") and r["user_id"] not in users_map:
-                            needed_uids.add(r["user_id"])
-                    for r in mats_rows:
-                        cap = r.get("caption") or ""
-                        if not cap.startswith(("[COMMENT]", "[ANALYTICS", "[FEEDBACK", "[READ_STATE")) and r.get("uploader_id") and r["uploader_id"] not in users_map:
-                            needed_uids.add(r["uploader_id"])
-                    if needed_uids:
-                        try:
-                            miss_res = client.table("users").select("id, telegram_nick, full_name, role, class_name, created_at").in_("id", list(needed_uids)).execute()
-                            if miss_res.data:
-                                with _CACHE_LOCK:
-                                    for u in miss_res.data:
-                                        _USERS_MAP_CACHE["data"][u["id"]] = u
-                                        _KNOWN_USERS.add(u["id"])
-                                    users_map = dict(_USERS_MAP_CACHE["data"])
-                        except Exception:
-                            pass
+                    completed_ids = set(comp_entry["ids"]) if comp_entry else set()
 
-                base_tasks: List[Dict[str, Any]] = []
-                task_id_set: Set[int] = set()
-                for row in tasks_rows:
-                    tid = row["id"]
-                    task_id_set.add(tid)
-                    uid = row.get("user_id")
-                    u_info = users_map.get(uid) or {}
-                    author_nick = u_info.get("telegram_nick") or f"@ученик_{uid}"
-                    author_name = u_info.get("full_name") or ""
-                    base_tasks.append({
-                        "id": tid,
-                        "user_id": uid,
-                        "subject": row.get("subject"),
-                        "description": row.get("description"),
-                        "due_date": str(row.get("due_date")),
-                        "last_edited_by": row.get("last_edited_by"),
-                        "last_edited_by_name": row.get("last_edited_by_name"),
-                        "last_edited_at": row.get("last_edited_at"),
-                        "author_nick": author_nick,
-                        "author_name": author_name,
-                        "role": u_info.get("role", "student"),
-                    })
+                if not feed_ok:
+                    tasks_rows = f_tasks.result()
+                    mats_rows = f_mats.result()
+                    if f_users is not None:
+                        u_rows = f_users.result()
+                        users_map = {u["id"]: u for u in u_rows if "id" in u}
+                        with _CACHE_LOCK:
+                            _USERS_MAP_CACHE["data"] = users_map
+                            _USERS_MAP_CACHE["ts"] = time.monotonic()
+                            _KNOWN_USERS.update(users_map.keys())
+                    else:
+                        users_map = cached_users_map
+                        needed_uids = set()
+                        for r in tasks_rows:
+                            if r.get("user_id") and r["user_id"] not in users_map:
+                                needed_uids.add(r["user_id"])
+                        for r in mats_rows:
+                            cap = r.get("caption") or ""
+                            if not cap.startswith(("[COMMENT]", "[ANALYTICS", "[FEEDBACK", "[READ_STATE")) and r.get("uploader_id") and r["uploader_id"] not in users_map:
+                                needed_uids.add(r["uploader_id"])
+                        if needed_uids:
+                            try:
+                                miss_res = client.table("users").select("id, telegram_nick, full_name, role, class_name, created_at").in_("id", list(needed_uids)).execute()
+                                if miss_res.data:
+                                    with _CACHE_LOCK:
+                                        for u in miss_res.data:
+                                            _USERS_MAP_CACHE["data"][u["id"]] = u
+                                            _KNOWN_USERS.add(u["id"])
+                                        users_map = dict(_USERS_MAP_CACHE["data"])
+                            except Exception:
+                                pass
 
-                materials_by_task: Dict[int, List[Dict[str, Any]]] = {tid: [] for tid in task_id_set}
-                comment_counts: Dict[int, int] = {tid: 0 for tid in task_id_set}
-                for row in mats_rows:
-                    t_id = row["task_id"]
-                    if t_id not in task_id_set:
-                        continue
-                    caption = row.get("caption") or ""
-                    if caption.startswith("[COMMENT]"):
-                        comment_counts[t_id] = comment_counts.get(t_id, 0) + 1
-                        continue
-                    up_id = row.get("uploader_id")
-                    u_info = users_map.get(up_id) or {}
-                    mat_item = build_material_item(
-                        mat_id=row["id"],
-                        task_id=t_id,
-                        caption=caption,
-                        uploader_id=up_id,
-                        uploader_nick=u_info.get("telegram_nick") or f"@ученик_{up_id}",
-                        uploader_name=u_info.get("full_name") or "",
-                    )
-                    materials_by_task.setdefault(t_id, []).append(mat_item)
+                    base_tasks: List[Dict[str, Any]] = []
+                    task_id_set: Set[int] = set()
+                    for row in tasks_rows:
+                        tid = row["id"]
+                        task_id_set.add(tid)
+                        uid = row.get("user_id")
+                        u_info = users_map.get(uid) or {}
+                        author_nick = u_info.get("telegram_nick") or f"@ученик_{uid}"
+                        author_name = u_info.get("full_name") or ""
+                        base_tasks.append({
+                            "id": tid,
+                            "user_id": uid,
+                            "subject": row.get("subject"),
+                            "description": row.get("description"),
+                            "due_date": str(row.get("due_date")),
+                            "last_edited_by": row.get("last_edited_by"),
+                            "last_edited_by_name": row.get("last_edited_by_name"),
+                            "last_edited_at": row.get("last_edited_at"),
+                            "author_nick": author_nick,
+                            "author_name": author_name,
+                            "role": u_info.get("role", "student"),
+                        })
 
-                new_feed = {
-                    "ts": time.monotonic(),
-                    "tasks": base_tasks,
-                    "materials": materials_by_task,
-                    "comments_count": comment_counts,
-                }
-                with _CACHE_LOCK:
-                    _TASKS_FEED_CACHE[class_name] = new_feed
-                feed = new_feed
+                    materials_by_task: Dict[int, List[Dict[str, Any]]] = {tid: [] for tid in task_id_set}
+                    comment_counts: Dict[int, int] = {tid: 0 for tid in task_id_set}
+                    for row in mats_rows:
+                        t_id = row["task_id"]
+                        if t_id not in task_id_set:
+                            continue
+                        caption = row.get("caption") or ""
+                        if caption.startswith("[COMMENT]"):
+                            comment_counts[t_id] = comment_counts.get(t_id, 0) + 1
+                            continue
+                        up_id = row.get("uploader_id")
+                        u_info = users_map.get(up_id) or {}
+                        mat_item = build_material_item(
+                            mat_id=row["id"],
+                            task_id=t_id,
+                            caption=caption,
+                            uploader_id=up_id,
+                            uploader_nick=u_info.get("telegram_nick") or f"@ученик_{up_id}",
+                            uploader_name=u_info.get("full_name") or "",
+                        )
+                        materials_by_task.setdefault(t_id, []).append(mat_item)
 
-        return feed, completed_ids
-    except Exception as e:
-        logger.error(f"Error in Supabase _get_cached_feed_and_completions: {e}")
-        with _CACHE_LOCK:
-            stale_feed = _TASKS_FEED_CACHE.get(class_name)
-            stale_comp = _COMPLETIONS_CACHE.get(user_id)
-        return stale_feed, (stale_comp["ids"] if stale_comp else set())
+                    new_feed = {
+                        "ts": time.monotonic(),
+                        "tasks": base_tasks,
+                        "materials": materials_by_task,
+                        "comments_count": comment_counts,
+                    }
+                    with _CACHE_LOCK:
+                        _TASKS_FEED_CACHE[class_name] = new_feed
+                    feed = new_feed
+
+            _LAST_FEED_UNAVAILABLE = False
+            return feed, completed_ids
+        except Exception as e:
+            last_err = e
+            logger.warning(f"Supabase feed fetch attempt {attempt + 1} note: {e}")
+            if attempt == 0:
+                _reset_supabase_client()
+                time.sleep(0.25)
+
+    logger.error(f"Error in Supabase _get_cached_feed_and_completions: {last_err}")
+    with _CACHE_LOCK:
+        stale_feed = _TASKS_FEED_CACHE.get(class_name)
+        stale_comp = _COMPLETIONS_CACHE.get(user_id)
+    _LAST_FEED_UNAVAILABLE = stale_feed is None
+    return stale_feed, (stale_comp["ids"] if stale_comp else set())
 
 def get_pending_tasks(user_id: int, class_name: str = "10-А") -> List[Dict[str, Any]]:
     feed, completed_ids = _get_cached_feed_and_completions(user_id, class_name=class_name)

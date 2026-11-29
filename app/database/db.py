@@ -387,6 +387,12 @@ def get_pending_tasks(user_id: int, class_name: str = '10-А', include_completed
     conn.close()
     return tasks
 
+def is_feed_temporarily_unavailable() -> bool:
+    if is_using_supabase():
+        return supabase_db.was_last_feed_unavailable()
+    return False
+
+
 def get_tasks_with_details(user_id: int, class_name: str = '10-А', include_completed: bool = False) -> List[Dict[str, Any]]:
     if is_using_supabase():
         return supabase_db.get_pending_tasks_with_details(user_id, class_name, include_completed=include_completed)
