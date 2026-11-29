@@ -347,36 +347,41 @@ def get_task_by_id(task_id: int) -> Optional[Dict[str, Any]]:
     conn.close()
     return dict(row) if row else None
 
-def get_pending_tasks(user_id: int, class_name: str = '10-А') -> List[Dict[str, Any]]:
+def get_pending_tasks(user_id: int, class_name: str = '10-А', include_completed: bool = False) -> List[Dict[str, Any]]:
     if is_using_supabase():
         return supabase_db.get_pending_tasks(user_id, class_name)
 
     conn = sqlite3.connect(DB_NAME, timeout=15.0)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
-    
-    sql = """
+
+    where_clause = "" if include_completed else "WHERE t.id NOT IN (SELECT task_id FROM user_completions WHERE user_id = ?)"
+    sql = f"""
     SELECT t.id, t.user_id, t.subject, t.description, t.due_date,
            t.last_edited_by, t.last_edited_by_name, t.last_edited_at,
            COALESCE(u.telegram_nick, '@ученик_' || t.user_id) as author_nick,
            COALESCE(u.full_name, '') as author_name,
-           COALESCE(u.role, 'student') as role
+           COALESCE(u.role, 'student') as role,
+           EXISTS(SELECT 1 FROM user_completions uc WHERE uc.user_id = ? AND uc.task_id = t.id) as completed
     FROM tasks t
     LEFT JOIN users u ON t.user_id = u.id
-    WHERE t.id NOT IN (SELECT task_id FROM user_completions WHERE user_id = ?)
+    {where_clause}
     ORDER BY t.due_date ASC
     """
-    cursor.execute(sql, (user_id,))
+    params = (user_id,) if include_completed else (user_id, user_id)
+    cursor.execute(sql, params)
     rows = cursor.fetchall()
     tasks = [dict(r) for r in rows]
+    for t in tasks:
+        t["completed"] = bool(t.get("completed"))
     conn.close()
     return tasks
 
-def get_tasks_with_details(user_id: int, class_name: str = '10-А') -> List[Dict[str, Any]]:
+def get_tasks_with_details(user_id: int, class_name: str = '10-А', include_completed: bool = False) -> List[Dict[str, Any]]:
     if is_using_supabase():
-        return supabase_db.get_pending_tasks_with_details(user_id, class_name)
+        return supabase_db.get_pending_tasks_with_details(user_id, class_name, include_completed=include_completed)
 
-    rows = get_pending_tasks(user_id, class_name)
+    rows = get_pending_tasks(user_id, class_name, include_completed=include_completed)
     if not rows:
         return []
     task_ids = [r["id"] for r in rows]
@@ -399,6 +404,17 @@ def mark_task_done(task_id: int, user_id: int):
     cursor.execute(sql, (user_id, task_id))
     conn.commit()
     conn.close()
+
+def unmark_task_done(task_id: int, user_id: int) -> bool:
+    if is_using_supabase():
+        return supabase_db.unmark_task_done(task_id, user_id)
+
+    conn = sqlite3.connect(DB_NAME, timeout=15.0)
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM user_completions WHERE user_id = ? AND task_id = ?", (user_id, task_id))
+    conn.commit()
+    conn.close()
+    return True
 
 def update_task(task_id: int, subject: str, description: str, due_date: str, user_id: Optional[int] = None, editor_name: Optional[str] = None) -> tuple[bool, str]:
     if is_using_supabase():

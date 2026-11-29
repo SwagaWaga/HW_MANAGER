@@ -415,8 +415,12 @@ def get_pending_tasks(user_id: int, class_name: str = "10-А") -> List[Dict[str,
         return []
     return [dict(t) for t in feed["tasks"] if t["id"] not in completed_ids]
 
-def get_pending_tasks_with_details(user_id: int, class_name: str = "10-А") -> List[Dict[str, Any]]:
-    """Возвращает активные задания вместе с материалами и счётчиком комментариев за 1 вызов (из RAM-кэша или параллельных запросов)."""
+def get_pending_tasks_with_details(
+    user_id: int,
+    class_name: str = "10-А",
+    include_completed: bool = False,
+) -> List[Dict[str, Any]]:
+    """Возвращает задания (активные и опционально выполненные) с материалами и числом комментариев из RAM-кэша."""
     feed, completed_ids = _get_cached_feed_and_completions(user_id, class_name=class_name)
     if not feed:
         return []
@@ -425,9 +429,11 @@ def get_pending_tasks_with_details(user_id: int, class_name: str = "10-А") -> L
     cmts_map = feed["comments_count"]
     for t in feed["tasks"]:
         tid = t["id"]
-        if tid in completed_ids:
+        is_done = tid in completed_ids
+        if is_done and not include_completed:
             continue
         item = dict(t)
+        item["completed"] = is_done
         item["materials"] = list(mats_map.get(tid, []))
         item["comments_count"] = cmts_map.get(tid, 0)
         results.append(item)
@@ -452,6 +458,23 @@ def mark_task_done(task_id: int, user_id: int) -> bool:
         return True
     except Exception as e:
         logger.error(f"Error in Supabase mark_task_done: {e}")
+        return False
+
+def unmark_task_done(task_id: int, user_id: int) -> bool:
+    client = get_supabase_client()
+    if not client:
+        return False
+
+    try:
+        client.table("user_completions").delete().eq("user_id", user_id).eq("task_id", task_id).execute()
+        with _CACHE_LOCK:
+            entry = _COMPLETIONS_CACHE.get(user_id)
+            if entry is not None:
+                entry["ids"].discard(task_id)
+                entry["ts"] = time.monotonic()
+        return True
+    except Exception as e:
+        logger.error(f"Error in Supabase unmark_task_done: {e}")
         return False
 
 def update_task(task_id: int, subject: str, description: str, due_date: str, user_id: Optional[int] = None, editor_name: Optional[str] = None) -> tuple[bool, str]:

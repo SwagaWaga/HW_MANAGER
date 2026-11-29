@@ -7,6 +7,7 @@ from typing import Optional, List, Dict, Any
 try:
     from app.database.db import (
         mark_task_done,
+        unmark_task_done,
         get_pending_tasks,
         get_tasks_with_details,
         add_task,
@@ -42,6 +43,7 @@ try:
 except ImportError:
     from db import (
         mark_task_done,
+        unmark_task_done,
         get_pending_tasks,
         get_tasks_with_details,
         add_task,
@@ -496,8 +498,8 @@ def get_db_status():
     }
 
 @app.get("/api/tasks")
-def get_tasks(request: Request, user_id: int):
-    results = get_tasks_with_details(user_id)
+def get_tasks(request: Request, user_id: int, include_completed: bool = False):
+    results = get_tasks_with_details(user_id, include_completed=include_completed)
     body = json.dumps(results, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
     etag = f'"{hashlib.md5(body).hexdigest()}"'
     headers = {
@@ -895,6 +897,11 @@ class TaskDone(BaseModel):
 @app.post('/api/done')
 def mark_done(data: TaskDone):
     mark_task_done(data.task_id, data.user_id)
+    return {'status': 'ok'}
+
+@app.post('/api/undone')
+def unmark_done(data: TaskDone):
+    unmark_task_done(data.task_id, data.user_id)
     return {'status': 'ok'}
 
 class TaskCreate(BaseModel):

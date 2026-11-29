@@ -391,26 +391,31 @@
     </div>
   </section>
 
-  <!-- ЕДИНЫЙ СЕГМЕНТИРОВАННЫЙ ФИЛЬТР + ПРЕДМЕТЫ/СОРТИРОВКА + КАЛЕНДАРЬ -->
-  <div class="flex items-center gap-1.5 sm:gap-2 mb-2.5 select-none">
+  <!-- ЕДИНЫЙ СЕГМЕНТИРОВАННЫЙ ФИЛЬТР + ОБСУЖДЕНИЯ + ПРЕДМЕТЫ + КАЛЕНДАРЬ -->
+  <div class="flex items-center gap-1 sm:gap-1.5 mb-2.5 select-none">
     <nav class="flex-1 grid grid-cols-4 gap-0.5 p-1 rounded-full bg-white/[0.18] dark:bg-white/[0.12] min-w-0">
-      <button onclick="setFilter('pending')" id="tab-pending" class="py-1.5 px-1 text-[11px] sm:text-xs font-bold rounded-full bg-white text-slate-900 shadow-xs transition flex items-center justify-center gap-1 active:scale-95 min-w-0">
+      <button onclick="setFilter('pending')" id="tab-pending" class="py-1.5 px-1 text-[10.5px] sm:text-xs font-bold rounded-full bg-white text-slate-900 shadow-xs transition flex items-center justify-center gap-1 active:scale-95 min-w-0">
         <span class="truncate">Все</span>
-        <span id="tab-badge-pending" class="text-[10px] opacity-60 font-mono font-bold shrink-0">0</span>
+        <span id="tab-badge-pending" class="text-[9.5px] sm:text-[10px] opacity-60 font-mono font-bold shrink-0">0</span>
       </button>
-      <button onclick="setFilter('today')" id="tab-today" class="py-1.5 px-1 text-[11px] sm:text-xs font-semibold rounded-full text-white/85 hover:text-white transition flex items-center justify-center gap-1 active:scale-95 min-w-0">
+      <button onclick="setFilter('today')" id="tab-today" class="py-1.5 px-1 text-[10.5px] sm:text-xs font-semibold rounded-full text-white/85 hover:text-white transition flex items-center justify-center gap-0.5 sm:gap-1 active:scale-95 min-w-0">
         <span class="truncate">Сегодня</span>
-        <span id="tab-badge-today" class="hidden text-[10px] opacity-80 font-mono font-bold shrink-0">0</span>
+        <span id="tab-badge-today" class="hidden text-[9.5px] sm:text-[10px] opacity-80 font-mono font-bold shrink-0">0</span>
       </button>
-      <button onclick="setFilter('tomorrow')" id="tab-tomorrow" class="py-1.5 px-1 text-[11px] sm:text-xs font-semibold rounded-full text-white/85 hover:text-white transition flex items-center justify-center gap-1 active:scale-95 min-w-0">
+      <button onclick="setFilter('tomorrow')" id="tab-tomorrow" class="py-1.5 px-1 text-[10.5px] sm:text-xs font-semibold rounded-full text-white/85 hover:text-white transition flex items-center justify-center gap-0.5 sm:gap-1 active:scale-95 min-w-0">
         <span class="truncate">Завтра</span>
-        <span id="tab-badge-tomorrow" class="hidden text-[10px] opacity-80 font-mono font-bold shrink-0">0</span>
+        <span id="tab-badge-tomorrow" class="hidden text-[9.5px] sm:text-[10px] opacity-80 font-mono font-bold shrink-0">0</span>
       </button>
-      <button onclick="setFilter('overdue')" id="tab-overdue" class="py-1.5 px-1 text-[11px] sm:text-xs font-semibold rounded-full text-white/85 hover:text-white transition flex items-center justify-center gap-1 active:scale-95 min-w-0">
+      <button onclick="setFilter('overdue')" id="tab-overdue" class="py-1.5 px-1 text-[10.5px] sm:text-xs font-semibold rounded-full text-white/85 hover:text-white transition flex items-center justify-center gap-0.5 sm:gap-1 active:scale-95 min-w-0">
         <span class="truncate">Долги</span>
-        <span id="tab-badge-overdue" class="hidden text-[10px] text-[#FFD1C7] font-mono font-bold shrink-0">0</span>
+        <span id="tab-badge-overdue" class="hidden text-[9.5px] sm:text-[10px] text-[#FFD1C7] font-mono font-bold shrink-0">0</span>
       </button>
     </nav>
+
+    <button type="button" id="discussions-open-btn" onclick="openDiscussionsModal()" class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/[0.18] hover:bg-white/[0.26] dark:bg-white/[0.12] dark:hover:bg-white/[0.20] text-white flex items-center justify-center transition active:scale-90 shrink-0 relative" title="Обсуждения и сданные Д/З" aria-label="Обсуждения Д/З">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+      <span id="discussions-btn-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#38bdf8] text-[#0b1b30] text-[9px] font-extrabold font-mono flex items-center justify-center leading-none shadow-xs">0</span>
+    </button>
 
     <button type="button" id="subject-filter-btn" onclick="toggleSubjectFilterPanel()" class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/[0.18] hover:bg-white/[0.26] dark:bg-white/[0.12] dark:hover:bg-white/[0.20] text-white flex items-center justify-center transition active:scale-90 shrink-0 relative" title="Сортировка и фильтр по предметам" aria-label="Сортировка по предметам">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg>
@@ -1758,8 +1763,32 @@
     </div>
   </div>
 
+  <!-- ===== МОДАЛЬНОЕ ОКНО ЛЕНТЫ ОБСУЖДЕНИЙ И СДАННЫХ Д/З ===== -->
+  <div id="discussions-modal" class="fixed inset-0 bg-[#0b1b30]/75 hidden items-end sm:items-center justify-center p-0 sm:p-4 z-50" onclick="if(event.target===this)closeDiscussionsModal()">
+    <div class="modal-sheet bg-white dark:bg-[#0e223b] text-slate-900 dark:text-white w-full max-w-lg rounded-t-[28px] sm:rounded-[28px] p-0 shadow-2xl max-h-[92vh] flex flex-col overflow-hidden border-0">
+      <div class="bg-gradient-to-b from-[#2d86d8] to-[#1e64ad] dark:from-[#164473] dark:to-[#0f2c4d] text-white px-5 pt-3 sm:pt-4 pb-3.5 shrink-0">
+        <div class="w-10 h-1 rounded-full bg-white/30 mx-auto mb-2.5 sm:hidden"></div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h2 class="text-[16px] sm:text-[17px] font-extrabold tracking-tight text-white truncate">Обсуждения Д/З</h2>
+            <p class="text-[11px] text-white/75 truncate mt-0.5" id="discussions-subtitle">Комментарии по активным и сданным заданиям</p>
+          </div>
+          <button type="button" onclick="closeDiscussionsModal()" class="w-8 h-8 rounded-full bg-white/[0.16] hover:bg-white/[0.26] text-white flex items-center justify-center text-sm font-bold active:scale-90 transition shrink-0" title="Закрыть">✕</button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1 p-1 mt-3 bg-white/[0.16] dark:bg-white/[0.10] rounded-full select-none">
+          <button type="button" id="disc-tab-has_comments" onclick="setDiscussionsFilter('has_comments')" class="py-1.5 px-1.5 rounded-full text-[11px] sm:text-xs font-bold bg-white text-[#145594] dark:text-slate-950 shadow-xs transition active:scale-95 truncate">С чатом (0)</button>
+          <button type="button" id="disc-tab-done" onclick="setDiscussionsFilter('done')" class="py-1.5 px-1.5 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 truncate">Сданные (0)</button>
+          <button type="button" id="disc-tab-all" onclick="setDiscussionsFilter('all')" class="py-1.5 px-1.5 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 truncate">Все (0)</button>
+        </div>
+      </div>
+
+      <div id="discussions-list-container" class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 space-y-2.5 thin-scroll"></div>
+    </div>
+  </div>
+
   <!-- ===== МОДАЛЬНОЕ ОКНО КОММЕНТАРИЕВ И ОБСУЖДЕНИЯ Д/З (COMMENTS MODAL) ===== -->
-  <div id="comments-modal" class="fixed inset-0 bg-[#0b1b30]/75 hidden items-end sm:items-center justify-center p-0 sm:p-4 z-50 transition-all" onclick="if(event.target===this)closeCommentsDrawer()">
+  <div id="comments-modal" class="fixed inset-0 bg-[#0b1b30]/75 hidden items-end sm:items-center justify-center p-0 sm:p-4 z-[60] transition-all" onclick="if(event.target===this)closeCommentsDrawer()">
     <div class="modal-sheet bg-white dark:bg-[#102642] text-slate-900 dark:text-white w-full max-w-md sm:max-w-lg rounded-t-[28px] sm:rounded-[28px] p-5 sm:p-6 shadow-2xl flex flex-col h-[85vh] sm:h-[80vh] max-h-[85vh] sm:max-h-[80vh]">
       
       <!-- Заголовок модального окна -->
@@ -4242,10 +4271,88 @@
     let tasksDateCountMap = new Map();
     let tasksByDateMap = new Map();
 
+    let _readCommentsCache = null;
+
+    function _readCommentsStorageKey() {
+      return `hw_read_comments_v1_${userId || 0}`;
+    }
+
+    function getReadCommentsMap() {
+      if (_readCommentsCache && typeof _readCommentsCache === 'object') {
+        return _readCommentsCache;
+      }
+      try {
+        const parsed = JSON.parse(localStorage.getItem(_readCommentsStorageKey()) || '{}');
+        _readCommentsCache = (parsed && typeof parsed === 'object') ? parsed : {};
+      } catch (e) {
+        _readCommentsCache = {};
+      }
+      return _readCommentsCache;
+    }
+
+    function saveReadCommentsMap(map) {
+      _readCommentsCache = map || {};
+      try {
+        localStorage.setItem(_readCommentsStorageKey(), JSON.stringify(_readCommentsCache));
+      } catch (e) {}
+    }
+
+    function getUnreadCommentsForTask(t) {
+      if (!t || !t.id) return 0;
+      const total = Math.max(0, Number(t.comments_count) || 0);
+      if (total <= 0) return 0;
+      const seen = Math.max(0, Number(getReadCommentsMap()[String(t.id)]) || 0);
+      return Math.max(0, total - seen);
+    }
+
+    function markTaskCommentsRead(taskId, count) {
+      if (!taskId) return;
+      const map = getReadCommentsMap();
+      const nextSeen = Math.max(0, Number(count) || 0);
+      if (Number(map[String(taskId)] ?? -1) === nextSeen) return;
+      map[String(taskId)] = nextSeen;
+      saveReadCommentsMap(map);
+    }
+
+    function syncReadCommentsWithTasks(tasks) {
+      const map = getReadCommentsMap();
+      let dirty = false;
+      for (const t of (tasks || [])) {
+        const k = String(t.id);
+        const total = Math.max(0, Number(t.comments_count) || 0);
+        if (k in map && Number(map[k]) > total) {
+          map[k] = total;
+          dirty = true;
+        }
+      }
+      if (dirty) saveReadCommentsMap(map);
+    }
+
+    function getPendingTasksList() {
+      return (allTasks || []).filter(t => !t.completed);
+    }
+
+    function getCompletedTasksList() {
+      return (allTasks || []).filter(t => Boolean(t.completed));
+    }
+
+    function updateDiscussionsBadge() {
+      const badge = document.getElementById('discussions-btn-badge');
+      if (!badge) return;
+      syncReadCommentsWithTasks(allTasks);
+      const unreadComments = (allTasks || []).reduce((acc, t) => acc + getUnreadCommentsForTask(t), 0);
+      if (unreadComments > 0) {
+        badge.textContent = unreadComments > 99 ? '99+' : String(unreadComments);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
     function rebuildTasksDateMap() {
       tasksDateCountMap = new Map();
       tasksByDateMap = new Map();
-      for (const t of (allTasks || [])) {
+      for (const t of getPendingTasksList()) {
         const d = (t.due_date || '').trim();
         if (!d) continue;
         tasksDateCountMap.set(d, (tasksDateCountMap.get(d) || 0) + 1);
@@ -4265,15 +4372,16 @@
       const todayStr = getISODate(0);
       const tomorrowStr = getISODate(1);
       const { sundayStr, weekKey } = getWeekInfo();
+      const pendingTasks = getPendingTasksList();
 
-      // Один проход O(N) по allTasks вместо множественных .filter()
+      // Один проход O(N) по незавершённым заданиям
       tasksDateCountMap = new Map();
       tasksByDateMap = new Map();
       let todayCount = 0;
       let tomorrowCount = 0;
       let overdueCount = 0;
       let pendingThisWeek = 0;
-      for (const t of (allTasks || [])) {
+      for (const t of pendingTasks) {
         const d = (t.due_date || '').trim();
         if (d) {
           tasksDateCountMap.set(d, (tasksDateCountMap.get(d) || 0) + 1);
@@ -4289,7 +4397,7 @@
           if (d <= sundayStr) pendingThisWeek++;
         }
       }
-      const pendingCount = allTasks.length;
+      const pendingCount = pendingTasks.length;
 
       let doneThisWeek = parseInt(localStorage.getItem('hw_done_week_' + weekKey) || '0', 10);
       const doneToday = parseInt(localStorage.getItem('hw_done_' + todayStr) || '0', 10);
@@ -4303,7 +4411,7 @@
       let percent = 0;
       if (totalWeek > 0) {
         percent = Math.round((doneThisWeek / totalWeek) * 100);
-      } else if (allTasks.length === 0) {
+      } else if (pendingCount === 0) {
         percent = 100;
       }
 
@@ -4321,7 +4429,7 @@
 
       const statText = document.getElementById('hero-stat-text');
       if (statText) {
-        if (totalWeek === 0 && allTasks.length === 0) {
+        if (totalWeek === 0 && pendingCount === 0) {
           statText.innerText = `Все задания недели закрыты · Отличный темп`;
         } else if (percent === 100) {
           statText.innerText = `Все ${doneThisWeek} заданий недели выполнены`;
@@ -4354,6 +4462,7 @@
         if (overdueCount > 0) tbOverdue.classList.remove('hidden');
         else tbOverdue.classList.add('hidden');
       }
+      updateDiscussionsBadge();
     }
 
     // ========================================================
@@ -4470,17 +4579,17 @@
         if (!btn) return;
 
         if (f === filter) {
-          btn.className = 'py-1.5 px-1 text-[11px] sm:text-xs font-bold rounded-full bg-white text-slate-900 shadow-xs transition flex items-center justify-center gap-1 active:scale-95 min-w-0';
+          btn.className = 'py-1.5 px-1 text-[10.5px] sm:text-xs font-bold rounded-full bg-white text-slate-900 shadow-xs transition flex items-center justify-center gap-0.5 sm:gap-1 active:scale-95 min-w-0';
         } else {
-          btn.className = 'py-1.5 px-1 text-[11px] sm:text-xs font-semibold rounded-full text-white/85 hover:text-white transition flex items-center justify-center gap-1 active:scale-95 min-w-0';
+          btn.className = 'py-1.5 px-1 text-[10.5px] sm:text-xs font-semibold rounded-full text-white/85 hover:text-white transition flex items-center justify-center gap-0.5 sm:gap-1 active:scale-95 min-w-0';
         }
       });
 
       if (overdueBadge) {
         const hiddenClass = isOverdueZeroOrHidden ? 'hidden ' : '';
         overdueBadge.className = (filter === 'overdue')
-          ? `${hiddenClass}text-[10px] text-[#E04322] font-mono font-bold shrink-0`
-          : `${hiddenClass}text-[10px] text-[#FFD1C7] font-mono font-bold shrink-0`;
+          ? `${hiddenClass}text-[9.5px] sm:text-[10px] text-[#E04322] font-mono font-bold shrink-0`
+          : `${hiddenClass}text-[9.5px] sm:text-[10px] text-[#FFD1C7] font-mono font-bold shrink-0`;
       }
 
       renderWorkloadRibbon();
@@ -4757,6 +4866,203 @@
       };
     }
 
+    let isCompletedSectionOpen = false;
+    try {
+      isCompletedSectionOpen = localStorage.getItem('hw_done_section_open') === '1';
+    } catch (e) {}
+
+    function toggleCompletedSection() {
+      isCompletedSectionOpen = !isCompletedSectionOpen;
+      try {
+        localStorage.setItem('hw_done_section_open', isCompletedSectionOpen ? '1' : '0');
+      } catch (e) {}
+      soundFx.playTap?.();
+      renderTasks();
+    }
+
+    function renderTaskCardHTML(t, todayStr, tomorrowStr) {
+      const safeSubject = escapeHtml(t.subject || 'Предмет');
+      const safeDesc = escapeHtml(t.description || '');
+      const dueDateInfo = formatCardDueDate(t.due_date, todayStr, tomorrowStr);
+      const isDone = Boolean(t.completed);
+
+      const style = subjectStyles[t.subject] || {
+        icon: ICONS.note,
+        badge: 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/10'
+      };
+
+      const photoMaterials = (t.materials || []).filter(m => !isMaterialLink(m) && !isMaterialFile(m));
+      const fileMaterials = (t.materials || []).filter(m => isMaterialFile(m));
+      const linkMaterials = (t.materials || []).filter(m => isMaterialLink(m));
+      const matCount = photoMaterials.length;
+      const authorNickText = (t.author_name && t.author_name.trim()) ? t.author_name : (t.author_nick || getAuthorNick(t.user_id));
+      if (t.user_id && authorNickText && !authorCache[t.user_id]?.name) {
+        authorCache[t.user_id] = { ...(authorCache[t.user_id] || {}), name: authorNickText, nick: t.author_nick || authorNickText };
+      }
+      const authorAvatarHTML = renderAvatarElement(t.user_id, 'w-5 h-5 text-[9.5px]', authorNickText);
+      const isMeAuthor = Boolean(t.user_id && t.user_id == userId);
+      const canEdit = isMeAuthor || !t.user_id || isAdminUser();
+      const hasBeenEdited = Boolean(t.last_edited_by_name);
+      const subjectDot = (style.border || 'border-l-slate-400').replace('border-l-', 'bg-');
+
+      const isDescDuplicate = safeDesc.trim().toLowerCase() === safeSubject.trim().toLowerCase();
+
+      const photoGalleryHTML = photoMaterials.length > 0 ? `
+        <div class="mt-2.5">
+          <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+            ${photoMaterials.map((m, idx) => {
+              const rawUrl = m.url || m.file_id || '';
+              const src = (rawUrl.startsWith('http://') || rawUrl.startsWith('https://') || rawUrl.startsWith('data:'))
+                ? rawUrl
+                : '/' + rawUrl.replace(/^\//, '');
+              const thumbSrc = getMaterialThumbUrl(src);
+              return `
+                <button type="button" onclick="openTaskPhoto(${t.id}, ${idx})" class="group/thumb relative w-[60px] h-[78px] sm:w-[68px] sm:h-[86px] rounded-[14px] overflow-hidden shadow-xs active:scale-95 transition-transform shrink-0 bg-slate-100 dark:bg-slate-800/80 focus:outline-none" title="Открыть страницу #${idx + 1}">
+                  <img src="${thumbSrc}" alt="Страница ${idx + 1}" class="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300 relative z-[1]" loading="lazy" decoding="async" onerror="if(this.src!=='${src}'){this.src='${src}';return;}this.style.display='none'; this.nextElementSibling.classList.remove('hidden');" />
+                  <div class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 p-2">
+                    <span class="w-5 h-5 opacity-70">${ICONS.camera}</span>
+                  </div>
+                  ${photoMaterials.length > 1 ? `<span class="absolute bottom-1.5 left-1.5 z-[2] text-[9px] font-bold font-mono text-white bg-black/55 px-1.5 py-0.5 rounded-full pointer-events-none">#${idx + 1}</span>` : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
+
+      const filesHTML = fileMaterials.length > 0 ? `
+        <div class="mt-2.5 flex flex-wrap gap-1.5">
+          ${renderTaskFilesHTML(fileMaterials, false)}
+        </div>
+      ` : '';
+
+      const linksHTML = linkMaterials.length > 0 ? `
+        <div class="mt-2.5 flex flex-wrap gap-1.5">
+          ${linkMaterials.map(l => {
+            const u = l.url || l.file_id || '';
+            const info = getLinkBadgeInfo(u);
+            const tTitle = l.title || l.caption || info.label;
+            return `
+              <button type="button" onclick="openMaterialLink('${escapeHtml(u)}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${info.bgClass} hover:opacity-85 active:scale-95 transition" title="${escapeHtml(u)}">
+                <span>${info.icon}</span>
+                <span class="truncate max-w-[170px] sm:max-w-[210px]">${escapeHtml(tTitle)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      ` : '';
+
+      return `
+        <div id="card-${t.id}" class="hybrid-card p-4 rounded-[22px] w-full max-w-full box-border relative flex flex-col justify-between ${isDone ? 'opacity-85 hover:opacity-100' : ''}">
+          <!-- Верхняя строка: предмет + срок + статус -->
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2 h-2 rounded-full ${isDone ? 'bg-emerald-400' : subjectDot} shrink-0"></span>
+              <span class="text-[13px] font-bold text-slate-900 dark:text-white truncate">${safeSubject}</span>
+              ${isDone ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-bold shrink-0">Сдано</span>` : ''}
+              ${dueDateInfo.text ? `
+                <span class="text-slate-300 dark:text-white/25 text-xs shrink-0">·</span>
+                <span class="text-[12px] font-semibold ${dueDateInfo.textColor} truncate">${dueDateInfo.text}</span>
+              ` : ''}
+            </div>
+
+            <div class="flex items-center gap-1 shrink-0">
+              ${(() => {
+                const cTotal = Math.max(0, Number(t.comments_count) || 0);
+                const cUnread = getUnreadCommentsForTask(t);
+                const cCls = cUnread > 0
+                  ? 'px-2 py-1 rounded-full bg-sky-500/18 text-[#145594] dark:text-sky-300 text-[11px] font-extrabold'
+                  : (cTotal > 0
+                    ? 'px-2 py-1 rounded-full bg-slate-200/75 dark:bg-white/[0.08] text-slate-500 dark:text-sky-100/65 text-[11px] font-semibold'
+                    : 'w-7 h-7 rounded-full text-slate-400 hover:text-sky-600 dark:text-sky-100/50 dark:hover:text-sky-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.10]');
+                return `
+                  <button type="button" onclick="openCommentsDrawer(${t.id})" class="inline-flex items-center justify-center gap-1 ${cCls} transition shrink-0" title="Обсуждение задания">
+                    <svg viewBox="0 0 24 24" fill="none" class="w-3.5 h-3.5 shrink-0"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    ${cTotal > 0 ? `<span class="font-mono">${cTotal}</span>` : ''}
+                  </button>
+                `;
+              })()}
+              ${canEdit ? `
+                <button type="button" onclick="openEditModal(${t.id})" class="w-7 h-7 rounded-full text-slate-400 hover:text-amber-600 dark:text-sky-100/50 dark:hover:text-amber-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.10] inline-flex items-center justify-center transition shrink-0" title="Редактировать задание">
+                  <span class="w-3.5 h-3.5">${ICONS.pencil}</span>
+                </button>
+              ` : ''}
+            </div>
+          </div>
+
+          <!-- Текст задания -->
+          <div class="w-full min-w-0 max-w-full overflow-hidden">
+            ${(isDescDuplicate && matCount > 0) ? `
+              <div class="flex items-center gap-1.5 text-slate-500 dark:text-sky-100/70 text-[14px] font-medium py-0.5">
+                <span class="w-4 h-4 text-amber-500 dark:text-amber-300 shrink-0">${ICONS.bookPage}</span>
+                <span>Задание на прикреплённых страницах</span>
+              </div>
+            ` : `
+              <p class="text-[15px] sm:text-[15.5px] text-slate-900 dark:text-slate-50 font-semibold leading-snug break-all [overflow-wrap:anywhere] [word-break:break-word] break-words">
+                ${safeDesc}
+              </p>
+            `}
+          </div>
+
+          ${photoGalleryHTML}
+          ${filesHTML}
+          ${linksHTML}
+
+          <!-- Нижняя панель -->
+          <div class="flex items-center justify-between gap-2 mt-3">
+            <div class="flex items-center gap-2 min-w-0" title="Опубликовал ${escapeHtml(authorNickText)}${hasBeenEdited ? ` · Изменено: ${escapeHtml(t.last_edited_by_name)}` : ''}">
+              ${authorAvatarHTML}
+              <span class="text-[11.5px] font-medium text-slate-500 dark:text-sky-100/65 truncate">
+                ${escapeHtml(authorNickText)}${isMeAuthor ? ' <span class="text-[#2077cf] dark:text-sky-300 font-semibold">(вы)</span>' : ''}${hasBeenEdited ? ' · изм.' : ''}
+              </span>
+            </div>
+
+            ${isDone ? `
+              <button type="button" onclick="unmarkDone(${t.id}, this)" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-slate-200/80 hover:bg-slate-300/80 dark:bg-white/[0.10] dark:hover:bg-white/[0.18] text-slate-700 dark:text-white/90 font-bold text-[11.5px] active:scale-95 transition shrink-0" title="Вернуть задание в активные">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5 shrink-0"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                <span>Вернуть</span>
+              </button>
+            ` : `
+              <button type="button" onclick="markDone(${t.id}, this)" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500/12 hover:bg-emerald-500 text-emerald-700 hover:text-white dark:bg-emerald-400/15 dark:hover:bg-emerald-400 dark:text-emerald-300 dark:hover:text-slate-950 font-bold text-xs active:scale-95 transition shrink-0" title="Отметить выполненным">
+                <span class="w-3.5 h-3.5 shrink-0">${ICONS.check}</span>
+                <span>Сдать</span>
+              </button>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCompletedSectionHTML(completedList, todayStr, tomorrowStr) {
+      if (!completedList || completedList.length === 0) return '';
+      const unreadComments = completedList.reduce((acc, t) => acc + getUnreadCommentsForTask(t), 0);
+      const sorted = [...completedList].sort((a, b) => {
+        const dc = (b.due_date || '').localeCompare(a.due_date || '');
+        if (dc !== 0) return dc;
+        return Number(b.id || 0) - Number(a.id || 0);
+      });
+
+      return `
+        <div id="completed-tasks-section" class="pt-3 space-y-2.5">
+          <button type="button" id="completed-section-toggle" onclick="toggleCompletedSection()" class="w-full px-4 py-2.5 rounded-[18px] bg-white/[0.14] hover:bg-white/[0.20] dark:bg-white/[0.08] dark:hover:bg-white/[0.13] flex items-center justify-between gap-2 text-white transition active:scale-[0.99] select-none">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-full bg-emerald-400/20 text-[#6ee7b7] flex items-center justify-center shrink-0">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5"><polyline points="20 6 9 17 4 12"/></svg>
+              </span>
+              <span class="text-xs font-extrabold truncate">Выполненные Д/З</span>
+              <span class="px-2 py-0.5 rounded-full bg-white/15 text-[10.5px] font-mono font-bold shrink-0">${sorted.length}</span>
+              ${unreadComments > 0 ? `<span class="px-2 py-0.5 rounded-full bg-[#38bdf8] text-[#0b1b30] text-[10.5px] font-extrabold font-mono shrink-0">+${unreadComments}</span>` : ''}
+            </div>
+            <span class="text-[11px] font-semibold text-white/80 shrink-0 flex items-center gap-1">
+              <span>${isCompletedSectionOpen ? 'Скрыть' : 'Показать'}</span>
+              <span class="text-xs">${isCompletedSectionOpen ? '▲' : '▼'}</span>
+            </span>
+          </button>
+          ${isCompletedSectionOpen ? `<div id="completed-tasks-list" class="space-y-2.5">${sorted.map(t => renderTaskCardHTML(t, todayStr, tomorrowStr)).join('')}</div>` : ''}
+        </div>
+      `;
+    }
+
     function renderTasks() {
       const container = document.getElementById('tasks-container');
       if (!container) return;
@@ -4764,10 +5070,12 @@
       try {
         const todayStr = getISODate(0);
         const tomorrowStr = getISODate(1);
+        const pendingAll = getPendingTasksList();
+        const completedAll = getCompletedTasksList();
 
-        if (tasksByDateMap.size === 0 && allTasks && allTasks.length > 0) rebuildTasksDateMap();
+        if (tasksByDateMap.size === 0 && pendingAll.length > 0) rebuildTasksDateMap();
 
-        let baseFiltered = allTasks || [];
+        let baseFiltered = pendingAll;
         if (selectedWorkloadDate) {
           baseFiltered = tasksByDateMap.get(selectedWorkloadDate) || [];
         } else if (currentFilter === 'today') {
@@ -4775,7 +5083,7 @@
         } else if (currentFilter === 'tomorrow') {
           baseFiltered = tasksByDateMap.get(tomorrowStr) || [];
         } else if (currentFilter === 'overdue') {
-          baseFiltered = allTasks.filter(t => (t.due_date || '').trim() < todayStr);
+          baseFiltered = pendingAll.filter(t => (t.due_date || '').trim() < todayStr);
         }
 
         updateSubjectFilterUI(baseFiltered);
@@ -4792,10 +5100,15 @@
           return Number(a.id || 0) - Number(b.id || 0);
         });
 
+        const completedFiltered = (selectedSubjectFilter === 'all')
+          ? completedAll
+          : completedAll.filter(t => String(t.subject || 'Другое').trim() === selectedSubjectFilter);
+
+        let activeHtml = '';
         if (filtered.length === 0) {
           let emptyTitle = "Все задания выполнены!";
           let emptySubtitle = "В этом разделе нет заданий. Отдыхай!";
-          
+
           if (selectedSubjectFilter !== 'all') {
             emptyTitle = `По предмету «${selectedSubjectFilter}» нет заданий!`;
             emptySubtitle = "В выбранном фильтре по этому предмету сейчас пусто.";
@@ -4818,8 +5131,8 @@
             emptySubtitle = "Активных домашних заданий нет. Отличная работа!";
           }
 
-          container.innerHTML = `
-            <div class="text-center py-12 px-4 text-white">
+          activeHtml = `
+            <div class="text-center py-10 px-4 text-white">
               <div class="w-16 h-16 rounded-[20px] bg-white/[0.16] dark:bg-emerald-400/[0.14] text-[#6ee7b7] mx-auto mb-3.5 flex items-center justify-center">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="w-8 h-8">
                   <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
@@ -4834,158 +5147,24 @@
                     <span>Показать все предметы (${baseFiltered.length})</span>
                   </button>
                 </div>
-              ` : (((allTasks && allTasks.length > 0) && (currentFilter !== 'pending' || selectedWorkloadDate)) ? `
+              ` : (((pendingAll.length > 0) && (currentFilter !== 'pending' || selectedWorkloadDate)) ? `
                 <div class="mt-4">
                   <button type="button" onclick="setFilter('pending')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-sky-50 text-[#145594] dark:text-slate-950 font-bold text-xs transition shadow-md active:scale-95">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="w-3.5 h-3.5"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
-                    <span>Показать все задания (${allTasks.length})</span>
+                    <span>Показать все задания (${pendingAll.length})</span>
                   </button>
                 </div>
               ` : '')}
             </div>`;
-          return;
+        } else {
+          activeHtml = filtered.map(t => renderTaskCardHTML(t, todayStr, tomorrowStr)).join('');
         }
 
-        container.innerHTML = filtered.map(t => {
-          const safeSubject = escapeHtml(t.subject || 'Предмет');
-          const safeDesc = escapeHtml(t.description || '');
-          const dueDateInfo = formatCardDueDate(t.due_date, todayStr, tomorrowStr);
-
-          const style = subjectStyles[t.subject] || { 
-            icon: ICONS.note, 
-            badge: 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/10' 
-          };
-
-          const photoMaterials = (t.materials || []).filter(m => !isMaterialLink(m) && !isMaterialFile(m));
-          const fileMaterials = (t.materials || []).filter(m => isMaterialFile(m));
-          const linkMaterials = (t.materials || []).filter(m => isMaterialLink(m));
-          const matCount = photoMaterials.length;
-          const authorNickText = (t.author_name && t.author_name.trim()) ? t.author_name : (t.author_nick || getAuthorNick(t.user_id));
-          if (t.user_id && authorNickText && !authorCache[t.user_id]?.name) {
-            authorCache[t.user_id] = { ...(authorCache[t.user_id] || {}), name: authorNickText, nick: t.author_nick || authorNickText };
-          }
-          const authorAvatarHTML = renderAvatarElement(t.user_id, 'w-5 h-5 text-[9.5px]', authorNickText);
-          const isMeAuthor = Boolean(t.user_id && t.user_id == userId);
-          const canEdit = isMeAuthor || !t.user_id || isAdminUser();
-          const hasBeenEdited = Boolean(t.last_edited_by_name);
-          const subjectDot = (style.border || 'border-l-slate-400').replace('border-l-', 'bg-');
-
-        const isDescDuplicate = safeDesc.trim().toLowerCase() === safeSubject.trim().toLowerCase();
-
-        // Чистая галерея миниатюр страниц без лишнего визуального шума
-        const photoGalleryHTML = photoMaterials.length > 0 ? `
-          <div class="mt-2.5">
-            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
-              ${photoMaterials.map((m, idx) => {
-                const rawUrl = m.url || m.file_id || '';
-                const src = (rawUrl.startsWith('http://') || rawUrl.startsWith('https://') || rawUrl.startsWith('data:')) 
-                  ? rawUrl 
-                  : '/' + rawUrl.replace(/^\//, '');
-                const thumbSrc = getMaterialThumbUrl(src);
-                return `
-                  <button type="button" onclick="openTaskPhoto(${t.id}, ${idx})" class="group/thumb relative w-[60px] h-[78px] sm:w-[68px] sm:h-[86px] rounded-[14px] overflow-hidden shadow-xs active:scale-95 transition-transform shrink-0 bg-slate-100 dark:bg-slate-800/80 focus:outline-none" title="Открыть страницу #${idx + 1}">
-                    <img src="${thumbSrc}" alt="Страница ${idx + 1}" class="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300 relative z-[1]" loading="lazy" decoding="async" onerror="if(this.src!=='${src}'){this.src='${src}';return;}this.style.display='none'; this.nextElementSibling.classList.remove('hidden');" />
-                    <div class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 p-2">
-                      <span class="w-5 h-5 opacity-70">${ICONS.camera}</span>
-                    </div>
-                    ${photoMaterials.length > 1 ? `<span class="absolute bottom-1.5 left-1.5 z-[2] text-[9px] font-bold font-mono text-white bg-black/55 px-1.5 py-0.5 rounded-full pointer-events-none">#${idx + 1}</span>` : ''}
-                  </button>
-                `;
-              }).join('')}
-            </div>
-          </div>
-        ` : '';
-
-        // Список прикреплённых документов
-        const filesHTML = fileMaterials.length > 0 ? `
-          <div class="mt-2.5 flex flex-wrap gap-1.5">
-            ${renderTaskFilesHTML(fileMaterials, false)}
-          </div>
-        ` : '';
-
-        // Список прикрепленных ссылок
-        const linksHTML = linkMaterials.length > 0 ? `
-          <div class="mt-2.5 flex flex-wrap gap-1.5">
-            ${linkMaterials.map(l => {
-              const u = l.url || l.file_id || '';
-              const info = getLinkBadgeInfo(u);
-              const tTitle = l.title || l.caption || info.label;
-              return `
-                <button type="button" onclick="openMaterialLink('${escapeHtml(u)}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${info.bgClass} hover:opacity-85 active:scale-95 transition" title="${escapeHtml(u)}">
-                  <span>${info.icon}</span>
-                  <span class="truncate max-w-[170px] sm:max-w-[210px]">${escapeHtml(tTitle)}</span>
-                </button>
-              `;
-            }).join('')}
-          </div>
-        ` : '';
-
-        return `
-          <div id="card-${t.id}" class="hybrid-card p-4 rounded-[22px] w-full max-w-full box-border relative flex flex-col justify-between">
-            <!-- Верхняя строка: предмет + срок (слева) и тихие иконки (справа) -->
-            <div class="flex items-center justify-between gap-2 mb-2">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="w-2 h-2 rounded-full ${subjectDot} shrink-0"></span>
-                <span class="text-[13px] font-bold text-slate-900 dark:text-white truncate">${safeSubject}</span>
-                ${dueDateInfo.text ? `
-                  <span class="text-slate-300 dark:text-white/25 text-xs shrink-0">·</span>
-                  <span class="text-[12px] font-semibold ${dueDateInfo.textColor} truncate">${dueDateInfo.text}</span>
-                ` : ''}
-              </div>
-
-              <div class="flex items-center gap-1 shrink-0">
-                <button type="button" onclick="openCommentsDrawer(${t.id})" class="inline-flex items-center justify-center gap-1 ${(t.comments_count > 0) ? 'px-2 py-1 rounded-full bg-sky-500/12 text-sky-700 dark:text-sky-300 text-[11px] font-bold' : 'w-7 h-7 rounded-full text-slate-400 hover:text-sky-600 dark:text-sky-100/50 dark:hover:text-sky-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.10]'} transition shrink-0" title="Обсуждение задания">
-                  <svg viewBox="0 0 24 24" fill="none" class="w-3.5 h-3.5 shrink-0"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  ${(t.comments_count > 0) ? `<span class="font-mono">${t.comments_count}</span>` : ''}
-                </button>
-                ${canEdit ? `
-                  <button type="button" onclick="openEditModal(${t.id})" class="w-7 h-7 rounded-full text-slate-400 hover:text-amber-600 dark:text-sky-100/50 dark:hover:text-amber-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.10] inline-flex items-center justify-center transition shrink-0" title="Редактировать задание">
-                    <span class="w-3.5 h-3.5">${ICONS.pencil}</span>
-                  </button>
-                ` : ''}
-              </div>
-            </div>
-
-            <!-- Текст задания (главный визуальный фокус карточки) -->
-            <div class="w-full min-w-0 max-w-full overflow-hidden">
-              ${(isDescDuplicate && matCount > 0) ? `
-                <div class="flex items-center gap-1.5 text-slate-500 dark:text-sky-100/70 text-[14px] font-medium py-0.5">
-                  <span class="w-4 h-4 text-amber-500 dark:text-amber-300 shrink-0">${ICONS.bookPage}</span>
-                  <span>Задание на прикреплённых страницах</span>
-                </div>
-              ` : `
-                <p class="text-[15px] sm:text-[15.5px] text-slate-900 dark:text-slate-50 font-semibold leading-snug break-all [overflow-wrap:anywhere] [word-break:break-word] break-words">
-                  ${safeDesc}
-                </p>
-              `}
-            </div>
-
-            <!-- Превью прикрепленных страниц -->
-            ${photoGalleryHTML}
-
-            <!-- Прикрепленные документы и файлы -->
-            ${filesHTML}
-
-            <!-- Прикрепленные ссылки и материалы -->
-            ${linksHTML}
-
-            <!-- Нижняя панель: тихий автор (слева) и чистая кнопка "Сдать" (справа) -->
-            <div class="flex items-center justify-between gap-2 mt-3">
-              <div class="flex items-center gap-2 min-w-0" title="Опубликовал ${escapeHtml(authorNickText)}${hasBeenEdited ? ` · Изменено: ${escapeHtml(t.last_edited_by_name)}` : ''}">
-                ${authorAvatarHTML}
-                <span class="text-[11.5px] font-medium text-slate-500 dark:text-sky-100/65 truncate">
-                  ${escapeHtml(authorNickText)}${isMeAuthor ? ' <span class="text-[#2077cf] dark:text-sky-300 font-semibold">(вы)</span>' : ''}${hasBeenEdited ? ' · изм.' : ''}
-                </span>
-              </div>
-
-              <button onclick="markDone(${t.id}, this)" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500/12 hover:bg-emerald-500 text-emerald-700 hover:text-white dark:bg-emerald-400/15 dark:hover:bg-emerald-400 dark:text-emerald-300 dark:hover:text-slate-950 font-bold text-xs active:scale-95 transition shrink-0" title="Отметить выполненным">
-                <span class="w-3.5 h-3.5 shrink-0">${ICONS.check}</span>
-                <span>Сдать</span>
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('');
+        container.innerHTML = activeHtml + renderCompletedSectionHTML(completedFiltered, todayStr, tomorrowStr);
+        updateDiscussionsBadge();
+        if (typeof renderDiscussionsModalList === 'function' && !document.getElementById('discussions-modal')?.classList.contains('hidden')) {
+          renderDiscussionsModalList();
+        }
       } catch (err) {
         console.error("Critical error in renderTasks:", err);
         container.innerHTML = `
@@ -5024,7 +5203,8 @@
       }
 
       setTimeout(() => {
-        allTasks = allTasks.filter(t => t.id !== taskId);
+        const target = (allTasks || []).find(t => t.id === taskId);
+        if (target) target.completed = true;
         try {
           localStorage.setItem(`tasks_cache_${userId}`, JSON.stringify(allTasks));
         } catch (e) {}
@@ -5035,6 +5215,40 @@
 
       try {
         await fetch('/api/done', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ task_id: taskId, user_id: userId })
+        });
+      } catch(e) {
+        console.error(e);
+      }
+    }
+
+    async function unmarkDone(taskId, btn) {
+      soundFx.playTap?.();
+      if (btn) btn.disabled = true;
+      triggerHaptic?.('light');
+
+      const todayStr = getISODate(0);
+      const doneToday = Math.max(0, parseInt(localStorage.getItem('hw_done_' + todayStr) || '0', 10) - 1);
+      localStorage.setItem('hw_done_' + todayStr, doneToday);
+
+      const { weekKey } = getWeekInfo();
+      const doneWeek = Math.max(0, parseInt(localStorage.getItem('hw_done_week_' + weekKey) || '0', 10) - 1);
+      localStorage.setItem('hw_done_week_' + weekKey, doneWeek);
+
+      const target = (allTasks || []).find(t => t.id === taskId);
+      if (target) target.completed = false;
+      try {
+        localStorage.setItem(`tasks_cache_${userId}`, JSON.stringify(allTasks));
+      } catch (e) {}
+      updateProgressBar();
+      renderTasks();
+      renderWorkloadRibbon();
+      showToast('Задание возвращено в активные', 'info');
+
+      try {
+        await fetch('/api/undone', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({ task_id: taskId, user_id: userId })
@@ -5747,6 +5961,118 @@
     // 💬 ОБСУЖДЕНИЕ И КОММЕНТАРИИ К Д/З (TASK COMMENTS SYSTEM)
     // ========================================================
     let activeCommentTaskId = null;
+    let activeDiscussionsFilter = 'has_comments';
+
+    function openDiscussionsModal() {
+      soundFx.playOpen();
+      triggerHaptic?.('light');
+      const modal = document.getElementById('discussions-modal');
+      if (!modal) return;
+      renderDiscussionsModalList();
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeDiscussionsModal() {
+      soundFx.playClose();
+      const modal = document.getElementById('discussions-modal');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function setDiscussionsFilter(tab) {
+      activeDiscussionsFilter = ['has_comments', 'done', 'all'].includes(tab) ? tab : 'has_comments';
+      soundFx.playTab?.();
+      renderDiscussionsModalList();
+    }
+
+    function renderDiscussionsModalList() {
+      const container = document.getElementById('discussions-list-container');
+      if (!container) return;
+
+      const list = Array.isArray(allTasks) ? allTasks : [];
+      const withChats = list.filter(t => (Number(t.comments_count) || 0) > 0);
+      const doneList = list.filter(t => Boolean(t.completed));
+
+      const tChat = document.getElementById('disc-tab-has_comments');
+      const tDone = document.getElementById('disc-tab-done');
+      const tAll = document.getElementById('disc-tab-all');
+      if (tChat) tChat.textContent = `С чатом (${withChats.length})`;
+      if (tDone) tDone.textContent = `Сданные (${doneList.length})`;
+      if (tAll) tAll.textContent = `Все (${list.length})`;
+
+      const baseCls = 'py-1.5 px-1.5 rounded-full text-[11px] sm:text-xs transition active:scale-95 truncate';
+      ['has_comments', 'done', 'all'].forEach((k) => {
+        const el = document.getElementById(`disc-tab-${k}`);
+        if (!el) return;
+        const active = k === activeDiscussionsFilter;
+        el.className = active
+          ? `${baseCls} font-bold bg-white text-[#145594] dark:text-slate-950 shadow-xs`
+          : `${baseCls} font-semibold text-white/85 hover:text-white`;
+      });
+
+      const items = (activeDiscussionsFilter === 'done'
+        ? doneList
+        : activeDiscussionsFilter === 'all'
+          ? list
+          : withChats
+      ).slice().sort((a, b) => {
+        const diffUnread = getUnreadCommentsForTask(b) - getUnreadCommentsForTask(a);
+        if (diffUnread !== 0) return diffUnread;
+        const diffC = (Number(b.comments_count) || 0) - (Number(a.comments_count) || 0);
+        if (diffC !== 0) return diffC;
+        return (b.due_date || '').localeCompare(a.due_date || '');
+      });
+
+      if (!items.length) {
+        const emptyMsg = activeDiscussionsFilter === 'done'
+          ? 'Выполненных заданий пока нет'
+          : activeDiscussionsFilter === 'has_comments'
+            ? 'Комментариев к заданиям пока нет — откройте любое Д/З и напишите первым!'
+            : 'Список заданий пуст';
+        container.innerHTML = `<div class="text-center py-10 px-4 text-xs text-slate-400 dark:text-sky-100/55 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.04]">${escapeHtml(emptyMsg)}</div>`;
+        return;
+      }
+
+      const todayStr = getISODate(0);
+      const tomorrowStr = getISODate(1);
+      container.innerHTML = items.map((t) => {
+        const isDone = Boolean(t.completed);
+        const cnt = Number(t.comments_count) || 0;
+        const unread = getUnreadCommentsForTask(t);
+        const dueInfo = formatCardDueDate(t.due_date, todayStr, tomorrowStr);
+        const style = subjectStyles[t.subject] || {};
+        const dotClass = (style.border || 'border-l-slate-400').replace('border-l-', 'bg-');
+
+        return `
+          <div class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-2 h-2 rounded-full ${isDone ? 'bg-emerald-400' : dotClass} shrink-0"></span>
+                <span class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(t.subject || 'Предмет')}</span>
+                ${isDone ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-bold shrink-0">Сдано</span>' : ''}
+                ${dueInfo.text ? `<span class="text-[11px] font-semibold ${dueInfo.textColor} truncate">· ${dueInfo.text}</span>` : ''}
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                ${unread > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-[#2077cf] text-white text-[10px] font-extrabold font-mono">+${unread}</span>` : ''}
+                <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold font-mono ${unread > 0 ? 'bg-sky-500/15 text-[#145594] dark:text-sky-300' : 'bg-slate-200/70 dark:bg-white/[0.08] text-slate-500 dark:text-sky-100/60'}">💬 ${cnt}</span>
+              </div>
+            </div>
+            <p class="text-xs text-slate-700 dark:text-white/85 line-clamp-2 break-words leading-relaxed">${escapeHtml(t.description || 'Задание на прикреплённых материалах')}</p>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              ${isDone ? `
+                <button type="button" onclick="unmarkDone(${t.id}, this)" class="px-2.5 py-1 rounded-full bg-white dark:bg-white/[0.10] text-slate-600 dark:text-white/85 text-[11px] font-bold active:scale-95 transition">Вернуть</button>
+              ` : '<span></span>'}
+              <button type="button" onclick="openCommentsDrawer(${t.id})" class="px-3.5 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-[11.5px] font-bold flex items-center gap-1.5 active:scale-95 transition">
+                <span>Открыть чат</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     let commentsLoading = false;
 
     function openCommentsDrawer(taskId) {
@@ -5970,10 +6296,16 @@
 
         if (badge) badge.textContent = comments.length;
 
-        // Синхронизируем локальный счетчик задания
+        // Синхронизируем локальный счетчик и помечаем диалог прочитанным
         const t = (allTasks || []).find(item => item.id === taskId);
         if (t) {
           t.comments_count = comments.length;
+        }
+        markTaskCommentsRead(taskId, comments.length);
+        updateDiscussionsBadge();
+        renderTasks();
+        if (!document.getElementById('discussions-modal')?.classList.contains('hidden')) {
+          renderDiscussionsModalList();
         }
 
         if (comments.length === 0) {
@@ -6933,7 +7265,7 @@
 
     function fetchTasksPayload() {
       if (pendingTasksFetch) return pendingTasksFetch;
-      pendingTasksFetch = fetch(`/api/tasks?user_id=${userId || 0}`)
+      pendingTasksFetch = fetch(`/api/tasks?user_id=${userId || 0}&include_completed=1`)
         .then(res => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           return res.json();
@@ -7392,7 +7724,7 @@
           ? 'bg-emerald-500/[0.12] dark:bg-emerald-500/[0.16]'
           : `hover:bg-white/70 dark:hover:bg-white/[0.05] ${isPast ? 'opacity-55' : ''}`;
 
-        const dayTasksForLesson = allTasks.filter(t => (t.due_date || '').trim() === targetDateStr && matchSubject(les.s, t.subject));
+        const dayTasksForLesson = getPendingTasksList().filter(t => (t.due_date || '').trim() === targetDateStr && matchSubject(les.s, t.subject));
         const hasTasks = dayTasksForLesson.length > 0;
         const metaParts = [];
         if (entry.isPair) metaParts.push('Пара');
@@ -7549,8 +7881,8 @@
       if (headerEl) headerEl.innerText = `Д/З на сегодня (${todayLabel})`;
 
       // Фильтруем задания по предмету
-      const todayTasks = allTasks.filter(t => (t.due_date || '').trim() === todayStr && matchSubject(sCode, t.subject));
-      const otherTasks = allTasks.filter(t => (t.due_date || '').trim() !== todayStr && matchSubject(sCode, t.subject));
+      const todayTasks = getPendingTasksList().filter(t => (t.due_date || '').trim() === todayStr && matchSubject(sCode, t.subject));
+      const otherTasks = getPendingTasksList().filter(t => (t.due_date || '').trim() !== todayStr && matchSubject(sCode, t.subject));
 
       const badgeCount = document.getElementById('sstm-badge-count');
       if (badgeCount) {
@@ -9249,7 +9581,7 @@
     let pwaReloadTriggered = false;
 
     function _hasActiveDraftModal() {
-      return ['add-modal', 'edit-modal', 'task-comments-modal'].some((id) => {
+      return ['add-modal', 'edit-modal', 'comments-modal', 'feedback-modal'].some((id) => {
         const el = document.getElementById(id);
         return el && !el.classList.contains('hidden');
       });
@@ -9478,6 +9810,8 @@
       'photo-download-btn': ['download_material', 'Скачал файл/фото'],
       'photo-send-chat-btn': ['send_to_chat', 'Отправил файл в чат'],
       'photo-share-btn': ['share_material', 'Поделился файлом'],
+      'discussions-open-btn': ['open_discussions', 'Обсуждения Д/З'],
+      'completed-section-toggle': ['toggle_completed', 'Показал/скрыл сданные Д/З'],
       'main-feedback-open-btn': ['open_feedback', 'Открыл форму отзывов'],
       'settings-open-feedback-btn': ['open_feedback', 'Открыл форму отзывов']
     };
@@ -9487,6 +9821,9 @@
       ["setFilter('today')", 'tab_today', 'Вкладка: Сегодня'],
       ["setFilter('tomorrow')", 'tab_tomorrow', 'Вкладка: Завтра'],
       ["setFilter('overdue')", 'tab_overdue', 'Вкладка: Долги'],
+      ['openDiscussionsModal', 'open_discussions', 'Обсуждения Д/З'],
+      ['toggleCompletedSection', 'toggle_completed', 'Показал/скрыл сданные Д/З'],
+      ['unmarkDone', 'unmark_task', 'Вернул Д/З в работу'],
       ['toggleSubjectFilterPanel', 'subject_filter', 'Фильтр по предметам'],
       ['openScheduleModal', 'open_schedule', 'Открыл расписание'],
       ['switchScheduleView', 'schedule_view_toggle', 'Сетка недели / дня'],
