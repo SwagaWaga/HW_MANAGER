@@ -3,6 +3,8 @@ from typing import Optional
 
 DEFAULT_ADMIN_IDS = {5783100321}
 DEFAULT_ADMIN_NICKS = {"swaga_wagaa"}
+TEST_ANALYTICS_IDS = {12345, 999999999, 1087968824}
+TEST_ANALYTICS_NICKS = {"guest", "student123", "groupanonymousbot", "ученик_10а", "ник"}
 
 
 def normalize_nick(nick: Optional[str]) -> str:
@@ -62,3 +64,21 @@ def resolve_effective_role(
     if (requested_role or "").strip().lower() == "admin":
         return "admin"
     return "student"
+
+
+def is_excluded_analytics_identity(
+    user_id: Optional[int] = None,
+    telegram_nick: Optional[str] = None,
+    role: Optional[str] = None,
+) -> bool:
+    """Returns True for admins, owner, test accounts, or anonymous/bot service IDs."""
+    if is_admin_identity(user_id=user_id, telegram_nick=telegram_nick, role=role):
+        return True
+    try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        uid = 0
+    if uid in TEST_ANALYTICS_IDS:
+        return True
+    clean_nick = normalize_nick(telegram_nick)
+    return bool(clean_nick and clean_nick in TEST_ANALYTICS_NICKS)

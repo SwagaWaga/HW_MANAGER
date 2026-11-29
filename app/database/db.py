@@ -6,10 +6,18 @@ from typing import Optional, List, Dict, Any, Tuple
 
 try:
     from app.database import supabase_db
-    from app.database.admin_config import is_admin_identity, resolve_effective_role
+    from app.database.admin_config import (
+        is_admin_identity,
+        resolve_effective_role,
+        is_excluded_analytics_identity,
+    )
 except ImportError:
     import supabase_db
-    from admin_config import is_admin_identity, resolve_effective_role
+    from admin_config import (
+        is_admin_identity,
+        resolve_effective_role,
+        is_excluded_analytics_identity,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -38,10 +46,15 @@ def init_db():
         created_at REAL DEFAULT 0
     )
     """)
-    try:
-        cursor.execute("ALTER TABLE users ADD COLUMN created_at REAL DEFAULT 0")
-    except Exception:
-        pass
+    for col, col_def in (
+        ("created_at", "REAL DEFAULT 0"),
+        ("last_seen_at", "REAL DEFAULT 0"),
+        ("last_platform", "TEXT DEFAULT 'Web'"),
+    ):
+        try:
+            cursor.execute(f"ALTER TABLE users ADD COLUMN {col} {col_def}")
+        except Exception:
+            pass
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS tasks (
@@ -188,9 +201,14 @@ def init_db():
         event_type TEXT NOT NULL,
         action_key TEXT NOT NULL,
         label TEXT NOT NULL,
-        platform TEXT DEFAULT 'Web'
+        platform TEXT DEFAULT 'Web',
+        chat_type TEXT DEFAULT ''
     )
     """)
+    try:
+        cursor.execute("ALTER TABLE analytics_events ADD COLUMN chat_type TEXT DEFAULT ''")
+    except Exception:
+        pass
     try:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_analytics_events_ts ON analytics_events(ts DESC)")
     except Exception:
@@ -1415,7 +1433,7 @@ def load_analytics_snapshot(event_limit: int = 1500) -> Tuple[Dict[int, Dict[str
                 "clicks": int(r["clicks"] or 0),
             }
         cur.execute(
-            "SELECT ts, user_id, event_type, action_key, label, platform FROM analytics_events ORDER BY id DESC LIMIT ?",
+            "SELECT ts, user_id, event_type, action_key, label, platform, COALESCE(chat_type, '') as chat_type FROM analytics_events ORDER BY id DESC LIMIT ?",
             (int(event_limit),),
         )
         rows = cur.fetchall()
@@ -1427,6 +1445,7 @@ def load_analytics_snapshot(event_limit: int = 1500) -> Tuple[Dict[int, Dict[str
                 "key": r["action_key"] or "",
                 "label": r["label"] or "",
                 "platform": r["platform"] or "Web",
+                "chat_type": r["chat_type"] or "",
             })
         conn.close()
     except Exception as e:
@@ -1444,13 +1463,47 @@ def load_analytics_snapshot(event_limit: int = 1500) -> Tuple[Dict[int, Dict[str
     return users_map, actions_map, log_events
 
 
+def touch_user_presence(
+    user_id: int,
+    platform: str,
+    telegram_nick: Optional[str] = None,
+    full_name: Optional[str] = None,
+    ts: Optional[float] = None,
+) -> bool:
+    """Обновляет last_seen_at и last_platform пользователя в SQLite и Supabase."""
+    try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        return False
+    if uid <= 0 or is_excluded_analytics_identity(user_id=uid, telegram_nick=telegram_nick):
+        return False
+    ts_val = float(ts) if ts and float(ts) > 0 else time.time()
+    plat = str(platform or "Web")[:24]
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE users SET last_seen_at = ?, last_platform = ? WHERE id = ?",
+            (ts_val, plat, uid),
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    if is_using_supabase():
+        return supabase_db.touch_user_presence_supabase(
+            uid, plat, telegram_nick=telegram_nick, full_name=full_name, ts=ts_val
+        )
+    return True
+
+
 def save_analytics_snapshot(
     users_items: List[Dict[str, Any]],
     actions_items: List[Dict[str, Any]],
     new_events: Optional[List[Dict[str, Any]]] = None,
     all_events: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
-    """Атомарно сохраняет статистику в локальную WAL SQLite и постоянный снимок Supabase (вне HTTP-потока)."""
+    """Атомарно сохраняет статистику в локальную WAL SQLite и постоянное хранилище Supabase (вне HTTP-потока)."""
     if not users_items and not actions_items and not new_events:
         return
     try:
@@ -1509,8 +1562,8 @@ def save_analytics_snapshot(
         if new_events:
             cur.executemany(
                 """
-                INSERT INTO analytics_events (ts, user_id, event_type, action_key, label, platform)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO analytics_events (ts, user_id, event_type, action_key, label, platform, chat_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -1520,6 +1573,7 @@ def save_analytics_snapshot(
                         str(ev.get("key") or "")[:100],
                         str(ev.get("label") or "")[:140],
                         str(ev.get("platform") or "Web")[:24],
+                        str(ev.get("chat_type") or "")[:16],
                     )
                     for ev in new_events
                     if int(ev.get("user_id") or 0) > 0
@@ -1539,19 +1593,25 @@ def save_analytics_snapshot(
     if is_using_supabase():
         try:
             events_for_sb = all_events if all_events is not None else (new_events or [])
-            supabase_db.save_analytics_snapshot_supabase(users_items, actions_items, events_for_sb)
+            supabase_db.save_analytics_snapshot_supabase(
+                users_items, actions_items, events_for_sb, new_events=new_events
+            )
         except Exception as e:
             logger.warning(f"Supabase analytics save note: {e}")
 
 
 def clear_analytics_snapshot() -> None:
-    """Полностью очищает локальную аналитику и снимок Supabase для нового периода сбора."""
+    """Полностью очищает локальную аналитику и данные аналитики в Supabase для нового периода сбора."""
     try:
         conn = sqlite3.connect(DB_NAME, timeout=10.0)
         cur = conn.cursor()
         cur.execute("DELETE FROM analytics_users")
         cur.execute("DELETE FROM analytics_actions")
         cur.execute("DELETE FROM analytics_events")
+        try:
+            cur.execute("UPDATE users SET last_seen_at = 0, last_platform = NULL")
+        except Exception:
+            pass
         conn.commit()
         conn.close()
     except Exception as e:
@@ -1563,11 +1623,121 @@ def clear_analytics_snapshot() -> None:
             logger.warning(f"Supabase clear analytics note: {e}")
 
 
+def record_analytics_events_batch(events: List[Dict[str, Any]]) -> None:
+    """Записывает пачку событий аналитики в SQLite и Supabase (для standalone-вызовов бота)."""
+    if not events:
+        return
+    clean_events = [
+        ev for ev in events
+        if isinstance(ev, dict) and int(ev.get("user_id") or 0) > 0 and not is_excluded_analytics_identity(user_id=ev.get("user_id"))
+    ]
+    if not clean_events:
+        return
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        cur = conn.cursor()
+        cur.executemany(
+            """
+            INSERT INTO analytics_events (ts, user_id, event_type, action_key, label, platform, chat_type)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    float(ev.get("ts") or time.time()),
+                    int(ev.get("user_id") or 0),
+                    str(ev.get("type") or "click")[:24],
+                    str(ev.get("key") or "")[:100],
+                    str(ev.get("label") or "")[:140],
+                    str(ev.get("platform") or "Web")[:24],
+                    str(ev.get("chat_type") or "")[:16],
+                )
+                for ev in clean_events
+            ],
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    if is_using_supabase():
+        try:
+            supabase_db.insert_analytics_events_supabase(clean_events)
+        except Exception:
+            pass
+
+
 def get_historical_activity(limit: int = 250) -> Dict[str, Any]:
-    """Возвращает историческую активность учеников из постоянных таблиц Supabase."""
+    """Возвращает историческую активность учеников из постоянных таблиц Supabase или SQLite."""
     if is_using_supabase():
         return supabase_db.get_supabase_historical_activity(limit=limit)
-    return {"events": [], "users_summary": []}
+
+    events: List[Dict[str, Any]] = []
+    users_summary: List[Dict[str, Any]] = []
+    excluded_uids: List[int] = []
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        cur.execute("SELECT id, telegram_nick, full_name, role, COALESCE(last_seen_at, 0) as last_seen_at, COALESCE(last_platform, '') as last_platform FROM users")
+        users_by_id = {int(r["id"]): dict(r) for r in cur.fetchall()}
+        stats: Dict[int, Dict[str, Any]] = {}
+        for uid, u in users_by_id.items():
+            if is_excluded_analytics_identity(uid, u.get("telegram_nick"), u.get("role")):
+                excluded_uids.append(uid)
+                continue
+            ls = float(u.get("last_seen_at") or 0.0)
+            lp = str(u.get("last_platform") or "")
+            if ls > 0:
+                stats[uid] = {
+                    "user_id": uid,
+                    "name": (u.get("full_name") or u.get("telegram_nick") or f"Ученик #{uid}"),
+                    "nick": u.get("telegram_nick") or "",
+                    "last_seen": ls,
+                    "last_action": f"Был в {lp or 'приложении'}",
+                    "last_platform": lp,
+                    "db_actions": 1,
+                    "write_actions": 0,
+                }
+        cur.execute("SELECT user_id, subject FROM tasks")
+        for r in cur.fetchall():
+            uid = int(r["user_id"] or 0)
+            u = users_by_id.get(uid) or {}
+            if uid <= 0 or is_excluded_analytics_identity(uid, u.get("telegram_nick"), u.get("role")):
+                continue
+            st = stats.setdefault(uid, {
+                "user_id": uid,
+                "name": (u.get("full_name") or u.get("telegram_nick") or f"Ученик #{uid}"),
+                "nick": u.get("telegram_nick") or "",
+                "last_seen": 0.0,
+                "last_action": f"Добавил Д/З: {r['subject']}",
+                "last_platform": "",
+                "db_actions": 0,
+                "write_actions": 0,
+            })
+            st["db_actions"] += 1
+            st["write_actions"] += 1
+        cur.execute("SELECT user_id FROM user_completions")
+        for r in cur.fetchall():
+            uid = int(r["user_id"] or 0)
+            u = users_by_id.get(uid) or {}
+            if uid <= 0 or is_excluded_analytics_identity(uid, u.get("telegram_nick"), u.get("role")):
+                continue
+            st = stats.setdefault(uid, {
+                "user_id": uid,
+                "name": (u.get("full_name") or u.get("telegram_nick") or f"Ученик #{uid}"),
+                "nick": u.get("telegram_nick") or "",
+                "last_seen": 0.0,
+                "last_action": "Отметил Д/З выполненным",
+                "last_platform": "",
+                "db_actions": 0,
+                "write_actions": 0,
+            })
+            st["db_actions"] += 1
+            st["write_actions"] += 1
+        conn.close()
+        users_summary = sorted(stats.values(), key=lambda x: -float(x["last_seen"] or 0.0))
+    except Exception:
+        pass
+    return {"events": events, "users_summary": users_summary, "excluded_uids": excluded_uids}
 
 def _default_feedback_snapshot() -> Dict[str, Any]:
     return {

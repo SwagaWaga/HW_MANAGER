@@ -43,9 +43,11 @@ try:
         set_group_reminder,
         get_all_subjects,
         get_class_tasks_for_date,
-        get_upcoming_tasks_for_subject
+        get_upcoming_tasks_for_subject,
+        touch_user_presence,
+        record_analytics_events_batch,
     )
-    from app.database.admin_config import is_admin_identity
+    from app.database.admin_config import is_admin_identity, is_excluded_analytics_identity
 except ImportError:
     from db import (
         init_db,
@@ -72,9 +74,11 @@ except ImportError:
         set_group_reminder,
         get_all_subjects,
         get_class_tasks_for_date,
-        get_upcoming_tasks_for_subject
+        get_upcoming_tasks_for_subject,
+        touch_user_presence,
+        record_analytics_events_batch,
     )
-    from admin_config import is_admin_identity
+    from admin_config import is_admin_identity, is_excluded_analytics_identity
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 logging.basicConfig(level=logging.INFO)
@@ -255,10 +259,159 @@ class AntiSpamMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
-# Подключение Anti-Spam Middleware
+_BOT_HW_ANALYTICS_RE = re.compile(
+    r"(?:что|какое|какие|есть ли|скиньте|подскажите|задали|задано|\bдз\b|д/з|домашк|\bуроки\b|завтра|сегодня)",
+    re.IGNORECASE,
+)
+_BOT_PRESENCE_THROTTLE: Dict[int, float] = {}
+
+
+def _extract_bot_analytics_meta(event: TelegramObject) -> Optional[Tuple[Any, str, str, str, str]]:
+    if isinstance(event, CallbackQuery):
+        user = event.from_user
+        data_str = str(event.data or "").strip()
+        if not user or user.is_bot or not data_str:
+            return None
+        if is_excluded_analytics_identity(user_id=user.id, telegram_nick=user.username):
+            return None
+        chat_obj = event.message.chat if getattr(event, "message", None) else None
+        chat_type = "group" if (chat_obj and chat_obj.type in ("group", "supergroup")) else "private"
+        if data_str.startswith("done:"):
+            key, label = "cb_done", "Чат-бот: отметил Д/З"
+        elif data_str.startswith("del_time:"):
+            key, label = "cb_del_time", "Чат-бот: удалил время"
+        elif data_str.startswith("add_quick_time:"):
+            key, label = "cb_add_quick_time", "Чат-бот: быстрое время"
+        elif data_str.startswith("toggle_notif:"):
+            sub = data_str.split(":", 1)[1][:24]
+            key, label = f"cb_toggle_notif_{sub}", f"Чат-бот: уведомл. ({sub})"
+        elif data_str in ("open_leaderboard", "open_settings", "add_time_menu", "back_to_settings"):
+            labels = {
+                "open_leaderboard": "Чат-бот: рейтинг",
+                "open_settings": "Чат-бот: настройки",
+                "add_time_menu": "Чат-бот: меню времени",
+                "back_to_settings": "Чат-бот: назад в настройки",
+            }
+            key, label = f"cb_{data_str}", labels[data_str]
+        else:
+            head = data_str.split(":", 1)[0][:36]
+            key, label = f"cb_{head}", f"Чат-бот: кнопка {head[:24]}"
+        return user, "bot_callback", key, label, chat_type
+
+    if isinstance(event, Message):
+        user = event.from_user
+        if not user or user.is_bot:
+            return None
+        if is_excluded_analytics_identity(user_id=user.id, telegram_nick=user.username):
+            return None
+        chat_type = "group" if event.chat.type in ("group", "supergroup") else "private"
+        raw_text = (event.text or event.caption or "").strip()
+        if not raw_text:
+            return None
+        if raw_text.startswith("/"):
+            cmd = "/" + raw_text.split(maxsplit=1)[0].lstrip("/").split("@", 1)[0].lower()
+            cmd_clean = cmd[:48]
+            return user, "bot_command", cmd_clean, f"Команда {cmd_clean}", chat_type
+
+        if chat_type == "group":
+            is_reply_bot = bool(
+                event.reply_to_message
+                and event.reply_to_message.from_user
+                and event.reply_to_message.from_user.is_bot
+            )
+            has_mention = "@" in raw_text and "hw" in raw_text.lower()
+            has_kw = bool(_BOT_HW_ANALYTICS_RE.search(raw_text))
+            if not (is_reply_bot or has_mention or has_kw):
+                return None
+
+        return (
+            user,
+            "bot_command",
+            "text_hw_query",
+            "Чат-бот: вопрос в группе" if chat_type == "group" else "Чат-бот: текстовый запрос",
+            chat_type,
+        )
+    return None
+
+
+async def _record_bot_interaction_bg(
+    user_id: int,
+    nick: Optional[str],
+    full_name: Optional[str],
+    event_type: str,
+    action_key: str,
+    label: str,
+    chat_type: str,
+) -> None:
+    try:
+        import sys
+        now = time.time()
+        ev = {
+            "ts": now,
+            "user_id": int(user_id),
+            "name": full_name or "",
+            "nick": nick or "",
+            "type": event_type,
+            "key": action_key,
+            "label": label,
+            "platform": "TG_BOT",
+            "chat_type": chat_type,
+        }
+        srv_mod = sys.modules.get("app.api.server") or sys.modules.get("server")
+        if srv_mod and hasattr(srv_mod, "record_external_analytics_event"):
+            srv_mod.record_external_analytics_event(ev)
+        else:
+            await asyncio.to_thread(record_analytics_events_batch, [ev])
+
+        last_touch = _BOT_PRESENCE_THROTTLE.get(user_id, 0.0)
+        if (now - last_touch) >= 720.0:
+            if len(_BOT_PRESENCE_THROTTLE) > 2000:
+                cutoff = now - 720.0
+                for k in [uid for uid, ts in _BOT_PRESENCE_THROTTLE.items() if ts < cutoff][:500]:
+                    _BOT_PRESENCE_THROTTLE.pop(k, None)
+            _BOT_PRESENCE_THROTTLE[user_id] = now
+            await asyncio.to_thread(touch_user_presence, user_id, "TG_BOT", nick, full_name, now)
+    except Exception:
+        pass
+
+
+class BotAnalyticsMiddleware(BaseMiddleware):
+    """Лёгкий неблокирующий трекер команд и callback-кнопок Telegram-бота (platform = TG_BOT)."""
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: Dict[str, Any],
+    ) -> Any:
+        try:
+            meta = _extract_bot_analytics_meta(event)
+            if meta:
+                user, ev_type, action_key, label, chat_type = meta
+                nick = f"@{user.username}" if user.username else (user.first_name or "")
+                full_name = f"{user.first_name or ''} {user.last_name or ''}".strip()
+                asyncio.create_task(
+                    _record_bot_interaction_bg(
+                        user_id=user.id,
+                        nick=nick,
+                        full_name=full_name,
+                        event_type=ev_type,
+                        action_key=action_key,
+                        label=label,
+                        chat_type=chat_type,
+                    )
+                )
+        except Exception:
+            pass
+        return await handler(event, data)
+
+
+# Подключение Anti-Spam и Analytics Middleware
 anti_spam_middleware = AntiSpamMiddleware()
+bot_analytics_middleware = BotAnalyticsMiddleware()
 dp.message.middleware(anti_spam_middleware)
 dp.callback_query.middleware(anti_spam_middleware)
+dp.message.middleware(bot_analytics_middleware)
+dp.callback_query.middleware(bot_analytics_middleware)
 
 async def sync_menu_button(chat_id: int = None):
     """

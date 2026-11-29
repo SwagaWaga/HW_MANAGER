@@ -42,8 +42,15 @@ try:
         save_feedback_snapshot,
         load_read_state_snapshot,
         save_read_state_snapshot,
+        touch_user_presence,
+        record_analytics_events_batch,
     )
-    from app.database.admin_config import is_admin_identity, resolve_effective_role, get_admin_ids
+    from app.database.admin_config import (
+        is_admin_identity,
+        resolve_effective_role,
+        get_admin_ids,
+        is_excluded_analytics_identity,
+    )
 except ImportError:
     from db import (
         mark_task_done,
@@ -82,8 +89,15 @@ except ImportError:
         save_feedback_snapshot,
         load_read_state_snapshot,
         save_read_state_snapshot,
+        touch_user_presence,
+        record_analytics_events_batch,
     )
-    from admin_config import is_admin_identity, resolve_effective_role, get_admin_ids
+    from admin_config import (
+        is_admin_identity,
+        resolve_effective_role,
+        get_admin_ids,
+        is_excluded_analytics_identity,
+    )
 import uuid
 import os
 import json
@@ -211,13 +225,254 @@ _ANALYTICS_STATE: Dict[str, Any] = {
     "pending_events": [],
     "dirty": False,
 }
+_PASSIVE_DB_TOUCH_THROTTLE: Dict[int, Tuple[float, str]] = {}
+PASSIVE_PRESENCE_THROTTLE_SEC = 720.0  # 12 минут между фоновыми записями app_opened/last_seen_at в Supabase
+
+
+def _normalize_analytics_platform(plat: Optional[str]) -> str:
+    p = str(plat or "Web").strip()
+    low = p.lower()
+    if low in ("tg", "tg_app", "tg app", "telegram", "webapp"):
+        return "TG_APP"
+    if low in ("tg_bot", "tg bot", "bot"):
+        return "TG_BOT"
+    if low == "pwa":
+        return "PWA"
+    if low == "web":
+        return "Web"
+    return p[:24] or "Web"
+
+
+def _normalize_analytics_event(ev_type: str, ev_key: str, ev_label: str) -> Tuple[str, str, str]:
+    t = str(ev_type or "click").strip().lower()[:24]
+    k = str(ev_key or t).strip()[:100]
+    lbl = _sanitize_analytics_label(str(ev_label or k), k)[:140]
+    k_low = k.lower()
+
+    # Унификация дублей просмотра фото Д/З (ui_открыть_страницу_*, ui_открыть_фото_страницы_*, view_material)
+    if (
+        k_low == "open_hw_photo"
+        or k_low == "view_material"
+        or k_low.startswith("ui_открыть_страниц")
+        or k_low.startswith("ui_открыть_фото_страниц")
+        or k_low.startswith("ui_открыть_фото")
+        or k_low.startswith("opentaskphoto")
+        or k_low.startswith("openphotoviewer")
+    ):
+        return "click", "open_hw_photo", "Открыл фото Д/З"
+
+    if k_low in ("app_open", "app_opened") and t in ("visit", "app_opened"):
+        return "app_opened", "app_opened", "Открыл приложение"
+
+    return t, k, lbl
+
+
+def _apply_analytics_event_locked(
+    *,
+    uid: int,
+    ev_type: str,
+    ev_key: str,
+    ev_label: str,
+    u_name: str,
+    u_nick: str,
+    u_plat: str,
+    chat_type: str,
+    now: float,
+    record_log: bool = True,
+) -> bool:
+    """Применяет одно нормализованное событие в _ANALYTICS_STATE (под _ANALYTICS_LOCK)."""
+    clean_name = _clean_real_name(u_name)
+    clean_nick = _clean_real_nick(u_nick)
+    if uid <= 0 or is_excluded_analytics_identity(uid, clean_nick or u_nick):
+        return False
+
+    norm_plat = _normalize_analytics_platform(u_plat)
+    ev_type, ev_key, ev_label = _normalize_analytics_event(ev_type, ev_key, ev_label)
+    c_type = str(chat_type or "").strip().lower()[:16]
+
+    users_map = _ANALYTICS_STATE["users"]
+    actions_map = _ANALYTICS_STATE["actions"]
+    events_log = _ANALYTICS_STATE["events"]
+    pending_events = _ANALYTICS_STATE["pending_events"]
+
+    u_entry = users_map.get(uid)
+    if not u_entry:
+        u_entry = {
+            "user_id": uid,
+            "name": clean_name or u_name,
+            "nick": clean_nick or u_nick,
+            "platform": norm_plat,
+            "visits": 0,
+            "clicks": 0,
+            "bot_calls": 0,
+            "last_seen": now,
+            "first_seen": now,
+            "last_action": "",
+            "explicit_offline": False,
+        }
+        users_map[uid] = u_entry
+
+    if clean_name:
+        u_entry["name"] = clean_name
+    if clean_nick:
+        u_entry["nick"] = clean_nick
+    if norm_plat:
+        u_entry["platform"] = norm_plat
+    if float(u_entry.get("first_seen") or 0.0) <= 0:
+        u_entry["first_seen"] = now
+    if now >= float(u_entry.get("last_seen") or 0.0):
+        u_entry["last_seen"] = now
+
+    if ev_type == "leave":
+        u_entry["explicit_offline"] = True
+        if record_log:
+            item = {
+                "ts": now,
+                "user_id": uid,
+                "type": "leave",
+                "key": ev_key,
+                "label": ev_label or "Закрыл приложение",
+                "platform": norm_plat,
+                "chat_type": c_type,
+            }
+            events_log.append(item)
+            pending_events.append(item)
+    elif ev_type == "heartbeat":
+        u_entry["explicit_offline"] = False
+    elif ev_type in ("visit", "app_opened"):
+        u_entry["explicit_offline"] = False
+        u_entry["visits"] = int(u_entry.get("visits") or 0) + 1
+        u_entry["last_action"] = ev_label or "Открыл приложение"
+        if record_log:
+            item = {
+                "ts": now,
+                "user_id": uid,
+                "type": ev_type,
+                "key": ev_key,
+                "label": u_entry["last_action"],
+                "platform": norm_plat,
+                "chat_type": c_type,
+            }
+            events_log.append(item)
+            pending_events.append(item)
+    elif ev_type in ("bot_command", "bot_callback"):
+        u_entry["explicit_offline"] = False
+        u_entry["bot_calls"] = int(u_entry.get("bot_calls") or 0) + 1
+        u_entry["last_action"] = ev_label
+        if record_log:
+            item = {
+                "ts": now,
+                "user_id": uid,
+                "type": ev_type,
+                "key": ev_key,
+                "label": ev_label,
+                "platform": "TG_BOT",
+                "chat_type": c_type or "private",
+            }
+            events_log.append(item)
+            pending_events.append(item)
+    else:
+        u_entry["explicit_offline"] = False
+        u_entry["clicks"] = int(u_entry.get("clicks") or 0) + 1
+        u_entry["last_action"] = ev_label
+        act = actions_map.get(ev_key)
+        if not act:
+            actions_map[ev_key] = {"key": ev_key, "label": ev_label, "clicks": 1}
+        else:
+            if ev_label and ev_key != "open_hw_photo":
+                act["label"] = ev_label
+            act["clicks"] = int(act.get("clicks") or 0) + 1
+        if record_log:
+            item = {
+                "ts": now,
+                "user_id": uid,
+                "type": "click",
+                "key": ev_key,
+                "label": ev_label,
+                "platform": norm_plat,
+                "chat_type": c_type,
+            }
+            events_log.append(item)
+            pending_events.append(item)
+    return True
+
+
+def record_external_analytics_event(ev: Dict[str, Any]) -> bool:
+    """Потокобезопасно добавляет событие от TG-бота в буфер аналитики (0 мс)."""
+    if not isinstance(ev, dict):
+        return False
+    try:
+        uid = int(ev.get("user_id") or 0)
+    except (TypeError, ValueError):
+        return False
+    if uid <= 0:
+        return False
+    now = float(ev.get("ts") or time.time())
+    with _ANALYTICS_LOCK:
+        ok = _apply_analytics_event_locked(
+            uid=uid,
+            ev_type=str(ev.get("type") or "bot_command"),
+            ev_key=str(ev.get("key") or ""),
+            ev_label=str(ev.get("label") or ""),
+            u_name=str(ev.get("name") or ""),
+            u_nick=str(ev.get("nick") or ""),
+            u_plat=str(ev.get("platform") or "TG_BOT"),
+            chat_type=str(ev.get("chat_type") or ""),
+            now=now,
+            record_log=True,
+        )
+        if ok:
+            _ANALYTICS_STATE["dirty"] = True
+        return ok
+
+
+def _should_persist_passive_presence_locked(uid: int, plat: str, now: float) -> bool:
+    prev = _PASSIVE_DB_TOUCH_THROTTLE.get(uid)
+    if prev and (now - prev[0]) < PASSIVE_PRESENCE_THROTTLE_SEC and prev[1] == plat:
+        return False
+    if len(_PASSIVE_DB_TOUCH_THROTTLE) > 2000:
+        cutoff = now - PASSIVE_PRESENCE_THROTTLE_SEC
+        stale = [k for k, v in _PASSIVE_DB_TOUCH_THROTTLE.items() if v[0] < cutoff][:500]
+        for k in stale:
+            _PASSIVE_DB_TOUCH_THROTTLE.pop(k, None)
+    _PASSIVE_DB_TOUCH_THROTTLE[uid] = (now, plat)
+    return True
+
 
 def _hydrate_analytics():
     users_map, actions_map, log_events = load_analytics_snapshot(event_limit=1500)
     with _ANALYTICS_LOCK:
-        _ANALYTICS_STATE["users"].update(users_map)
-        _ANALYTICS_STATE["actions"].update(actions_map)
-        _ANALYTICS_STATE["events"].extend(log_events)
+        for uid, u in users_map.items():
+            if is_excluded_analytics_identity(uid, u.get("nick")):
+                continue
+            cu = dict(u)
+            cu["platform"] = _normalize_analytics_platform(cu.get("platform"))
+            cu.setdefault("bot_calls", 0)
+            _ANALYTICS_STATE["users"][uid] = cu
+
+        for k, a in actions_map.items():
+            _, nk, nl = _normalize_analytics_event("click", k, a.get("label") or k)
+            cur_a = _ANALYTICS_STATE["actions"].get(nk)
+            if not cur_a:
+                _ANALYTICS_STATE["actions"][nk] = {"key": nk, "label": nl, "clicks": int(a.get("clicks") or 0)}
+            else:
+                cur_a["clicks"] = int(cur_a.get("clicks") or 0) + int(a.get("clicks") or 0)
+
+        for ev in log_events:
+            uid = int(ev.get("user_id") or 0)
+            if uid <= 0 or is_excluded_analytics_identity(uid):
+                continue
+            nt, nk, nl = _normalize_analytics_event(ev.get("type") or "click", ev.get("key") or "", ev.get("label") or "")
+            n_ev = {
+                "ts": float(ev.get("ts") or 0.0),
+                "user_id": uid,
+                "type": nt,
+                "key": nk,
+                "label": nl,
+                "platform": _normalize_analytics_platform(ev.get("platform")),
+                "chat_type": str(ev.get("chat_type") or "")[:16],
+            }
+            _ANALYTICS_STATE["events"].append(n_ev)
 
 def _flush_analytics_sync():
     with _ANALYTICS_LOCK:
@@ -1930,16 +2185,12 @@ async def ingest_analytics_events(request: Request):
     top_uid = payload.get("user_id")
     top_name = str(payload.get("name") or "").strip()[:120]
     top_nick = str(payload.get("nick") or "").strip()[:80]
-    top_platform = str(payload.get("platform") or "Web").strip()[:24]
+    top_platform = _normalize_analytics_platform(str(payload.get("platform") or "Web").strip()[:24])
     now = time.time()
     accepted = 0
+    passive_touches: List[Tuple[int, str, Optional[str], Optional[str]]] = []
 
     with _ANALYTICS_LOCK:
-        users_map = _ANALYTICS_STATE["users"]
-        actions_map = _ANALYTICS_STATE["actions"]
-        events_log = _ANALYTICS_STATE["events"]
-        pending_events = _ANALYTICS_STATE["pending_events"]
-
         for ev in events[:40]:
             if not isinstance(ev, dict):
                 continue
@@ -1952,126 +2203,160 @@ async def ingest_analytics_events(request: Request):
 
             ev_type = str(ev.get("type") or "click").strip().lower()
             ev_key = str(ev.get("key") or ev_type).strip()[:100]
-            ev_label = _sanitize_analytics_label(str(ev.get("label") or ev_key), ev_key)[:120]
+            ev_label = str(ev.get("label") or ev_key).strip()[:140]
             u_name = str(ev.get("name") or top_name).strip()[:120]
             u_nick = str(ev.get("nick") or top_nick).strip()[:80]
-            u_plat = str(ev.get("platform") or top_platform or "Web").strip()[:24]
+            u_plat = _normalize_analytics_platform(str(ev.get("platform") or top_platform or "Web").strip()[:24])
 
-            u_entry = users_map.get(uid)
-            if not u_entry:
-                u_entry = {
-                    "user_id": uid,
-                    "name": u_name,
-                    "nick": u_nick,
-                    "platform": u_plat,
-                    "visits": 0,
-                    "clicks": 0,
-                    "last_seen": now,
-                    "first_seen": now,
-                    "last_action": "",
-                    "explicit_offline": False,
-                }
-                users_map[uid] = u_entry
+            if is_excluded_analytics_identity(uid, u_nick):
+                continue
 
-            clean_name = _clean_real_name(u_name)
-            clean_nick = _clean_real_nick(u_nick)
-            if clean_name:
-                u_entry["name"] = clean_name
-            if clean_nick:
-                u_entry["nick"] = clean_nick
-            if u_plat:
-                u_entry["platform"] = u_plat
-            if u_entry["first_seen"] <= 0:
-                u_entry["first_seen"] = now
-            u_entry["last_seen"] = now
+            nt, nk, _ = _normalize_analytics_event(ev_type, ev_key, ev_label)
+            record_log = True
+            should_touch_db = False
+            if nt in ("app_opened", "visit") or nk == "open_hw_photo":
+                should_touch_db = _should_persist_passive_presence_locked(uid, u_plat, now)
+                # Дедупликация app_opened: не спамим БД при перезагрузке страницы чаще 1 раза в 12 минут
+                if nt == "app_opened" and not should_touch_db:
+                    record_log = False
 
-            if ev_type == "leave":
-                u_entry["explicit_offline"] = True
-                log_item = {
-                    "ts": now,
-                    "user_id": uid,
-                    "type": "leave",
-                    "key": ev_key,
-                    "label": ev_label or "Закрыл приложение",
-                    "platform": u_entry["platform"],
-                }
-                events_log.append(log_item)
-                pending_events.append(log_item)
-            elif ev_type == "heartbeat":
-                u_entry["explicit_offline"] = False
-            elif ev_type == "visit":
-                u_entry["explicit_offline"] = False
-                u_entry["visits"] += 1
-                u_entry["last_action"] = ev_label or "Открыл приложение"
-                log_item = {
-                    "ts": now,
-                    "user_id": uid,
-                    "type": "visit",
-                    "key": ev_key,
-                    "label": u_entry["last_action"],
-                    "platform": u_entry["platform"],
-                }
-                events_log.append(log_item)
-                pending_events.append(log_item)
-            else:
-                u_entry["explicit_offline"] = False
-                u_entry["clicks"] += 1
-                u_entry["last_action"] = ev_label
-                act = actions_map.get(ev_key)
-                if not act:
-                    actions_map[ev_key] = {"key": ev_key, "label": ev_label, "clicks": 1}
-                else:
-                    if ev_label:
-                        act["label"] = ev_label
-                    act["clicks"] += 1
-                log_item = {
-                    "ts": now,
-                    "user_id": uid,
-                    "type": "click",
-                    "key": ev_key,
-                    "label": ev_label,
-                    "platform": u_entry["platform"],
-                }
-                events_log.append(log_item)
-                pending_events.append(log_item)
-            accepted += 1
+            if _apply_analytics_event_locked(
+                uid=uid,
+                ev_type=ev_type,
+                ev_key=ev_key,
+                ev_label=ev_label,
+                u_name=u_name,
+                u_nick=u_nick,
+                u_plat=u_plat,
+                chat_type=str(ev.get("chat_type") or ""),
+                now=now,
+                record_log=record_log,
+            ):
+                accepted += 1
+                if should_touch_db and uid != 12345:
+                    passive_touches.append((
+                        uid,
+                        u_plat,
+                        _clean_real_nick(u_nick) or None,
+                        _clean_real_name(u_name) or None,
+                    ))
 
         if accepted > 0:
             _ANALYTICS_STATE["dirty"] = True
 
+    if passive_touches:
+        async def _persist_presence_bg(items: List[Tuple[int, str, Optional[str], Optional[str]]], ts_val: float) -> None:
+            for p_uid, p_plat, p_nick, p_name in items:
+                try:
+                    await asyncio.to_thread(touch_user_presence, p_uid, p_plat, p_nick, p_name, ts_val)
+                except Exception:
+                    pass
+
+        asyncio.create_task(_persist_presence_bg(passive_touches, now))
+
     return {"ok": True, "accepted": accepted}
 
 
+_WRITE_UI_KEYS = {
+    "toggle_task",
+    "unmark_task",
+    "submit_feedback",
+    "submit_task",
+    "submit_edit_task",
+    "send_comment",
+}
+_WRITE_BOT_KEYS = {"/add", "/done", "/delete", "/delete_all", "cb_done"}
+
+
 def _collect_analytics_dataset() -> Dict[str, Any]:
-    """Собирает единый структурированный снимок статистики для краткого экрана и экспорта ИИ."""
+    """Собирает единый структурированный снимок статистики по одноклассникам (без админов и тестов)."""
     now = time.time()
     db_users_by_id: Dict[int, Dict[str, Any]] = {}
+    excluded_uids: set = set()
     try:
         for u in get_all_users() or []:
-            if u and u.get("id"):
-                db_users_by_id[int(u["id"])] = u
+            if not u or not u.get("id"):
+                continue
+            uid = int(u["id"])
+            if is_excluded_analytics_identity(uid, u.get("telegram_nick"), u.get("role")):
+                excluded_uids.add(uid)
+                continue
+            db_users_by_id[uid] = u
     except Exception:
         pass
 
     with _ANALYTICS_LOCK:
         users_snapshot = {k: dict(v) for k, v in _ANALYTICS_STATE["users"].items()}
-        actions_snapshot = [dict(v) for v in _ANALYTICS_STATE["actions"].values()]
         events_snapshot = [dict(ev) for ev in _ANALYTICS_STATE["events"]]
 
-    # Считаем уникальных пользователей на действие, активность по дням/часам и топ действий каждого ученика
+    sb_hist_raw = get_historical_activity(limit=250)
+    for ex_uid in (sb_hist_raw.get("excluded_uids") or []):
+        excluded_uids.add(int(ex_uid))
+    sb_hist_by_uid = {
+        int(u["user_id"]): u
+        for u in (sb_hist_raw.get("users_summary") or [])
+        if u.get("user_id") and int(u["user_id"]) not in excluded_uids
+    }
+
+    # Фильтруем админские/тестовые аккаунты и нормализуем поверхности и ключи
+    filtered_events: List[Dict[str, Any]] = []
+    for ev in events_snapshot:
+        uid = int(ev.get("user_id") or 0)
+        if uid <= 0 or uid in excluded_uids or is_excluded_analytics_identity(uid):
+            excluded_uids.add(uid)
+            continue
+        db_u = db_users_by_id.get(uid) or {}
+        st_u = users_snapshot.get(uid) or {}
+        if is_excluded_analytics_identity(
+            uid,
+            db_u.get("telegram_nick") or st_u.get("nick"),
+            db_u.get("role"),
+        ):
+            excluded_uids.add(uid)
+            continue
+        nt, nk, nl = _normalize_analytics_event(ev.get("type") or "click", ev.get("key") or "", ev.get("label") or "")
+        n_plat = _normalize_analytics_platform(ev.get("platform"))
+        if nt in ("bot_command", "bot_callback"):
+            n_plat = "TG_BOT"
+        filtered_events.append({
+            "ts": float(ev.get("ts") or 0.0),
+            "user_id": uid,
+            "type": nt,
+            "key": nk,
+            "label": nl,
+            "platform": n_plat,
+            "chat_type": str(ev.get("chat_type") or "")[:16],
+        })
+
+    # Агрегируем действия приложения (top_actions), команды бота (bot_commands_usage), дни и часы из очищенных событий
+    ui_actions_map: Dict[str, Dict[str, Any]] = {}
+    bot_cmds_map: Dict[str, Dict[str, Any]] = {}
     action_unique_users: Dict[str, set] = {}
     user_action_counts: Dict[int, Dict[str, int]] = {}
+    user_surfaces: Dict[int, set] = {}
+    user_has_app_open: set = set()
+    user_has_bot_use: set = set()
+    user_has_write: set = set()
     hourly_map: Dict[str, Dict[str, int]] = {}
     daily_map: Dict[str, Dict[str, Any]] = {}
+    surface_unique_users: Dict[str, set] = {"TG_APP": set(), "TG_BOT": set(), "Web": set(), "PWA": set()}
     first_event_ts = 0.0
     last_event_ts = 0.0
 
-    for ev in events_snapshot:
-        ts = float(ev.get("ts") or 0.0)
-        uid = int(ev.get("user_id") or 0)
-        ev_type = ev.get("type") or "click"
-        ev_key = str(ev.get("key") or "")
-        ev_label = str(ev.get("label") or ev_key)
+    for ev in filtered_events:
+        ts = ev["ts"]
+        uid = ev["user_id"]
+        ev_type = ev["type"]
+        ev_key = ev["key"]
+        ev_label = ev["label"]
+        plat = ev["platform"]
+        chat_type = ev["chat_type"]
+
+        if plat:
+            user_surfaces.setdefault(uid, set()).add(plat)
+            if plat in surface_unique_users:
+                surface_unique_users[plat].add(uid)
+
         if ts > 0:
             if first_event_ts <= 0 or ts < first_event_ts:
                 first_event_ts = ts
@@ -2082,30 +2367,66 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
             day_label = dt_local.strftime("%Y-%m-%d")
             hb = hourly_map.setdefault(hour_label, {"hour": hour_label, "visits": 0, "clicks": 0})
             db_day = daily_map.setdefault(day_label, {"date": day_label, "visits": 0, "clicks": 0, "uids": set()})
-            if uid > 0:
-                db_day["uids"].add(uid)
-            if ev_type == "visit":
+            db_day["uids"].add(uid)
+            if ev_type in ("visit", "app_opened"):
                 hb["visits"] += 1
                 db_day["visits"] += 1
-            elif ev_type == "click":
+            elif ev_type in ("click", "bot_command", "bot_callback"):
                 hb["clicks"] += 1
                 db_day["clicks"] += 1
-        if ev_type == "click" and ev_key and uid > 0:
-            action_unique_users.setdefault(ev_key, set()).add(uid)
-            ua = user_action_counts.setdefault(uid, {})
-            ua[ev_label] = ua.get(ev_label, 0) + 1
 
-    sb_hist_raw = get_historical_activity(limit=150)
-    sb_hist_by_uid = {int(u["user_id"]): u for u in (sb_hist_raw.get("users_summary") or []) if u.get("user_id")}
+        if ev_type in ("bot_command", "bot_callback") or plat == "TG_BOT":
+            user_has_bot_use.add(uid)
+            if ev_key in _WRITE_BOT_KEYS:
+                user_has_write.add(uid)
+            if ev_type in ("bot_command", "bot_callback") and ev_key:
+                b_entry = bot_cmds_map.setdefault(ev_key, {
+                    "action_key": ev_key,
+                    "event_type": ev_type,
+                    "label": ev_label,
+                    "calls": 0,
+                    "private_calls": 0,
+                    "group_calls": 0,
+                    "uids": set(),
+                })
+                b_entry["calls"] += 1
+                if chat_type == "group":
+                    b_entry["group_calls"] += 1
+                else:
+                    b_entry["private_calls"] += 1
+                b_entry["uids"].add(uid)
+                ua = user_action_counts.setdefault(uid, {})
+                ua[ev_label] = ua.get(ev_label, 0) + 1
+        elif ev_type in ("visit", "app_opened", "click"):
+            if plat in ("TG_APP", "Web", "PWA"):
+                user_has_app_open.add(uid)
+            if ev_type == "click" and ev_key:
+                if ev_key in _WRITE_UI_KEYS:
+                    user_has_write.add(uid)
+                action_unique_users.setdefault(ev_key, set()).add(uid)
+                ui_act = ui_actions_map.setdefault(ev_key, {"key": ev_key, "label": ev_label, "clicks": 0})
+                ui_act["clicks"] += 1
+                ua = user_action_counts.setdefault(uid, {})
+                ua[ev_label] = ua.get(ev_label, 0) + 1
 
-    all_uids = set(users_snapshot.keys()) | set(db_users_by_id.keys())
+    all_uids = {
+        uid for uid in (set(users_snapshot.keys()) | set(db_users_by_id.keys()) | set(sb_hist_by_uid.keys()))
+        if uid not in excluded_uids and not is_excluded_analytics_identity(uid)
+    }
+
     users_list: List[Dict[str, Any]] = []
     platform_counts: Dict[str, int] = {}
     online_now = 0
     recent_now = 0
     total_visits = 0
     total_clicks = 0
+    total_bot_calls = 0
     active_users = 0
+
+    seg_bot_only: List[Dict[str, Any]] = []
+    seg_passive_readers: List[Dict[str, Any]] = []
+    seg_active_participants: List[Dict[str, Any]] = []
+    inactive_registered = 0
 
     def _resolve_identity(uid: int) -> tuple[str, str]:
         db_u = db_users_by_id.get(uid) or {}
@@ -2121,20 +2442,60 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
         return name, nick
 
     for uid in all_uids:
+        db_u = db_users_by_id.get(uid) or {}
         st = users_snapshot.get(uid) or {}
         sb_u = sb_hist_by_uid.get(uid) or {}
+        display_name, display_nick = _resolve_identity(uid)
+        if is_excluded_analytics_identity(uid, display_nick, db_u.get("role")):
+            excluded_uids.add(uid)
+            continue
+
         last_seen = float(st.get("last_seen") or 0.0)
         first_seen = float(st.get("first_seen") or 0.0)
         visits = int(st.get("visits") or 0)
         clicks = int(st.get("clicks") or 0)
+        bot_calls = int(st.get("bot_calls") or 0)
         explicit_offline = bool(st.get("explicit_offline"))
-        platform = st.get("platform") or ("TG Bot" if uid in db_users_by_id else "Web")
 
-        if visits > 0 or clicks > 0:
+        raw_db_plat = db_u.get("last_platform") or sb_u.get("last_platform") or ""
+        norm_db_plat = _normalize_analytics_platform(raw_db_plat) if raw_db_plat else ""
+        if norm_db_plat:
+            user_surfaces.setdefault(uid, set()).add(norm_db_plat)
+            if norm_db_plat in surface_unique_users:
+                surface_unique_users[norm_db_plat].add(uid)
+            if norm_db_plat in ("TG_APP", "Web", "PWA"):
+                user_has_app_open.add(uid)
+            elif norm_db_plat == "TG_BOT":
+                user_has_bot_use.add(uid)
+
+        if int(sb_u.get("write_actions") or 0) > 0:
+            user_has_write.add(uid)
+
+        platform = _normalize_analytics_platform(st.get("platform") or norm_db_plat or ("TG_BOT" if uid in db_users_by_id else "Web"))
+        surfaces_sorted = sorted(user_surfaces.get(uid) or {platform})
+
+        effective_last_seen = max(last_seen, float(sb_u.get("last_seen") or 0.0))
+        is_user_active = (visits > 0 or clicks > 0 or bot_calls > 0 or uid in user_has_app_open or uid in user_has_bot_use or uid in user_has_write)
+        if is_user_active:
             active_users += 1
             platform_counts[platform] = platform_counts.get(platform, 0) + 1
         total_visits += visits
         total_clicks += clicks
+        total_bot_calls += bot_calls
+
+        if uid in user_has_write:
+            segment = "active_participant"
+            segment_label = "Активный участник"
+        elif uid in user_has_app_open:
+            segment = "passive_reader"
+            segment_label = "Пассивный читатель"
+        elif uid in user_has_bot_use:
+            segment = "bot_only"
+            segment_label = "Только чат-бот (TG_BOT)"
+        else:
+            segment = "inactive"
+            segment_label = "Не заходил"
+            inactive_registered += 1
 
         age = (now - last_seen) if last_seen > 0 else 9999999.0
         if last_seen > 0 and not explicit_offline and age <= 75:
@@ -2146,40 +2507,51 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
         else:
             presence = "offline"
 
-        effective_last_seen = last_seen if last_seen > 0 else float(sb_u.get("last_seen") or 0.0)
         effective_seconds_ago = max(0, int(now - effective_last_seen)) if effective_last_seen > 0 else None
         effective_last_action = st.get("last_action") or (f"БД: {sb_u['last_action']}" if sb_u.get("last_action") else "")
-
-        display_name, display_nick = _resolve_identity(uid)
         top_user_actions = sorted(user_action_counts.get(uid, {}).items(), key=lambda x: -x[1])[:3]
 
-        users_list.append({
+        u_record = {
             "user_id": uid,
             "name": display_name,
             "nick": display_nick,
             "platform": platform,
+            "surfaces": surfaces_sorted,
+            "segment": segment,
+            "segment_label": segment_label,
             "status": presence,
             "presence": presence,
             "visits": visits,
             "clicks": clicks,
+            "bot_calls": bot_calls,
             "first_seen": _fmt_local_dt(first_seen),
             "last_seen": _fmt_local_dt(effective_last_seen),
             "last_seen_ts": effective_last_seen,
             "seconds_ago": effective_seconds_ago,
             "last_action": effective_last_action,
             "top_actions": [{"label": lbl, "count": cnt} for lbl, cnt in top_user_actions],
-        })
+        }
+        users_list.append(u_record)
+
+        brief = {"user_id": uid, "name": display_name, "nick": display_nick, "surfaces": surfaces_sorted, "last_seen": u_record["last_seen"]}
+        if segment == "active_participant":
+            seg_active_participants.append(brief)
+        elif segment == "passive_reader":
+            seg_passive_readers.append(brief)
+        elif segment == "bot_only":
+            seg_bot_only.append(brief)
 
     presence_rank = {"online": 0, "recent": 1, "offline": 2}
     users_list.sort(
         key=lambda u: (
             presence_rank.get(u["presence"], 2),
             -(u["last_seen_ts"] or 0.0),
-            -(u["visits"] + u["clicks"]),
+            -(u["visits"] + u["clicks"] + u["bot_calls"]),
             u["name"],
         )
     )
 
+    actions_snapshot = list(ui_actions_map.values())
     actions_snapshot.sort(key=lambda a: -int(a.get("clicks") or 0))
     sum_clicks = max(1, sum(int(a.get("clicks") or 0) for a in actions_snapshot))
     for act in actions_snapshot:
@@ -2187,11 +2559,26 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
         act["share_pct"] = round((c / sum_clicks) * 100, 1)
         act["unique_users"] = len(action_unique_users.get(act.get("key") or "", set()))
 
+    bot_commands_list = []
+    sum_bot_calls = max(1, sum(b["calls"] for b in bot_cmds_map.values()))
+    for b in bot_cmds_map.values():
+        bot_commands_list.append({
+            "action_key": b["action_key"],
+            "event_type": b["event_type"],
+            "label": b["label"],
+            "calls": b["calls"],
+            "private_calls": b["private_calls"],
+            "group_calls": b["group_calls"],
+            "share_pct": round((b["calls"] / sum_bot_calls) * 100, 1),
+            "unique_users": len(b["uids"]),
+        })
+    bot_commands_list.sort(key=lambda x: (-x["calls"], x["action_key"]))
+
     chronological_events: List[Dict[str, Any]] = []
-    for ev in events_snapshot[-600:]:
-        uid = int(ev.get("user_id") or 0)
+    for ev in filtered_events[-600:]:
+        uid = ev["user_id"]
         u_name, u_nick = _resolve_identity(uid)
-        ev_ts = float(ev.get("ts") or 0.0)
+        ev_ts = ev["ts"]
         chronological_events.append({
             "ts": ev_ts,
             "seconds_ago": max(0, int(now - ev_ts)) if ev_ts > 0 else 0,
@@ -2199,10 +2586,11 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
             "user_id": uid,
             "name": u_name,
             "nick": u_nick,
-            "type": ev.get("type") or "click",
-            "key": ev.get("key") or "",
-            "label": ev.get("label") or "",
-            "platform": ev.get("platform") or "Web",
+            "type": ev["type"],
+            "key": ev["key"],
+            "label": ev["label"],
+            "platform": ev["platform"],
+            "chat_type": ev["chat_type"],
         })
 
     recent_feed = list(reversed(chronological_events[-60:]))
@@ -2210,6 +2598,8 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
         for sb_ev in reversed(sb_hist_raw.get("events") or []):
             if len(recent_feed) >= 60:
                 break
+            if int(sb_ev.get("user_id") or 0) in excluded_uids:
+                continue
             ev_ts = float(sb_ev.get("ts") or 0.0)
             recent_feed.append({
                 "ts": ev_ts,
@@ -2221,7 +2611,7 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
                 "type": "db",
                 "key": sb_ev.get("kind") or "db",
                 "label": sb_ev.get("label") or "",
-                "platform": "БД",
+                "platform": sb_ev.get("platform") or "БД",
             })
 
     hourly_activity = [hourly_map[h] for h in sorted(hourly_map.keys())]
@@ -2241,10 +2631,13 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
             "name": u["name"],
             "nick": u["nick"],
             "last_seen": _fmt_local_dt(float(u.get("last_seen") or 0.0)),
+            "last_platform": u.get("last_platform") or "",
             "last_action": u.get("last_action") or "",
             "db_actions": int(u.get("db_actions") or 0),
+            "write_actions": int(u.get("write_actions") or 0),
         }
         for u in (sb_hist_raw.get("users_summary") or [])
+        if int(u.get("user_id") or 0) not in excluded_uids
     ]
     sb_hist_events = [
         {
@@ -2254,17 +2647,23 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
             "nick": ev["nick"],
             "kind": ev.get("kind") or "action",
             "label": ev.get("label") or "",
+            "platform": ev.get("platform") or "",
         }
         for ev in (sb_hist_raw.get("events") or [])
+        if int(ev.get("user_id") or 0) not in excluded_uids
     ]
 
     feedback_data = _collect_feedback_dataset(db_users_by_id=db_users_by_id)
+    surfaces_unique_counts = {k: len(v) for k, v in surface_unique_users.items()}
 
     return {
         "ai_context": {
             "app": "Homework Portal (10-А)",
             "timezone": "Asia/Tashkent (UTC+5)",
-            "note": "Usage analytics exported for AI product/engagement analysis: summary KPIs, clicked features with unique user reach, daily & hourly usage (UTC+5), per-student activity profiles, chronological event log, historical database actions preserved in Supabase, and verified user feedback/recommendations.",
+            "note": (
+                "Class-only usage analytics across TG_APP (Mini App), TG_BOT (chat commands/callbacks), "
+                "Web, and PWA. Admin and test accounts are excluded from totals."
+            ),
         },
         "summary": {
             "generated_at": _fmt_local_dt(now),
@@ -2274,14 +2673,24 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
             "recent_now": recent_now,
             "total_visits": total_visits,
             "total_clicks": total_clicks,
+            "total_bot_calls": total_bot_calls,
             "active_users": active_users,
             "registered_users": len(db_users_by_id),
-            "log_events_count": len(events_snapshot),
+            "excluded_accounts_count": len(excluded_uids),
+            "log_events_count": len(filtered_events),
             "platforms": platform_counts,
+            "surfaces_unique_users": surfaces_unique_counts,
             "feedback_total": feedback_data["counts"]["all"],
             "feedback_new": feedback_data["counts"]["new"],
             "feedback_spam_blocked": feedback_data["spam_blocked"],
         },
+        "segments": {
+            "bot_only_users": {"count": len(seg_bot_only), "users": seg_bot_only},
+            "passive_readers": {"count": len(seg_passive_readers), "users": seg_passive_readers},
+            "active_participants": {"count": len(seg_active_participants), "users": seg_active_participants},
+            "inactive_count": inactive_registered,
+        },
+        "bot_commands_usage": bot_commands_list,
         "top_actions": actions_snapshot,
         "daily_activity": daily_activity,
         "hourly_activity": hourly_activity,
@@ -2299,28 +2708,63 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
 def _format_analytics_ai_txt(dataset: Dict[str, Any]) -> str:
     """Форматирует статистику в понятный структурированный отчёт (.txt/Markdown) специально для анализа ИИ."""
     s = dataset["summary"]
+    segs = dataset.get("segments") or {}
+    surf = s.get("surfaces_unique_users") or {}
+    surf_str = ", ".join(f"{k}: {surf.get(k, 0)} уч." for k in ("TG_APP", "TG_BOT", "Web", "PWA"))
+
     lines = [
         "# Отчёт активности Homework Portal (10-А) для анализа ИИ",
         f"Сформировано: {s['generated_at']} (UTC+5)",
         f"Период событий: {s['period_start']} — {s['period_end']}",
         "",
-        "Инструкция для ИИ: Проанализируй вовлечённость учеников, какие разделы/функции используют чаще всего и что почти не открывают, пиковые часы нагрузки, распределение платформ и предложи конкретные UX-улучшения.",
+        "Инструкция для ИИ: Проанализируй реальную вовлечённость одноклассников (админы и тестовые аккаунты уже исключены), соотношение Bot-Only / Passive Readers / Active Participants, популярность команд бота и разделов Mini App, и предложи точечные улучшения.",
         "",
-        "## 1. Общая сводка",
+        "## 1. Общая сводка (только одноклассники)",
         f"- Сейчас онлайн: {s['online_now']}",
-        f"- Всего заходов в приложение: {s['total_visits']}",
-        f"- Всего кликов и действий: {s['total_clicks']}",
-        f"- Активных учеников: {s['active_users']} из {s['registered_users']} в базе",
+        f"- Активных одноклассников: {s['active_users']} из {s['registered_users']} в базе (исключено админ/тестовых профилей: {s.get('excluded_accounts_count', 0)})",
+        f"- Поверхности (уникальные ученики): {surf_str}",
+        f"- Всего открытий приложения: {s['total_visits']}",
+        f"- Кликов в приложении (TG_APP / Web / PWA): {s['total_clicks']}",
+        f"- Обращений к боту в чатах (TG_BOT): {s.get('total_bot_calls', 0)}",
         f"- Записей в журнале событий: {s['log_events_count']}",
     ]
-    if s.get("platforms"):
-        plat_str = ", ".join(f"{k}: {v}" for k, v in s["platforms"].items())
-        lines.append(f"- Платформы активных учеников: {plat_str}")
 
-    lines.extend(["", "## 2. Куда чаще нажимают (разделы и кнопки)"])
+    bot_only = segs.get("bot_only_users") or {}
+    passive = segs.get("passive_readers") or {}
+    active_p = segs.get("active_participants") or {}
+    def _fmt_seg_names(items: List[Dict[str, Any]]) -> str:
+        if not items:
+            return "—"
+        return ", ".join(
+            f"{it['name']} (@{it['nick'].lstrip('@')})" if it.get("nick") else it["name"]
+            for it in items[:25]
+        )
+
+    lines.extend([
+        "",
+        "## 2. Сегменты вовлечённости одноклассников",
+        f"- **Active Participants** (сдавали Д/З, комментировали, загружали Д/З/файлы): **{active_p.get('count', 0)}** — {_fmt_seg_names(active_p.get('users') or [])}",
+        f"- **Passive Readers** (открывали приложение / фото / обсуждения, но 0 записей): **{passive.get('count', 0)}** — {_fmt_seg_names(passive.get('users') or [])}",
+        f"- **Bot-Only Users** (пользовались только командами/кнопками в Telegram-чате TG_BOT, 0 входов в Mini App/Web/PWA): **{bot_only.get('count', 0)}** — {_fmt_seg_names(bot_only.get('users') or [])}",
+        f"- **Не проявляли активность за период**: **{segs.get('inactive_count', 0)}**",
+    ])
+
+    bot_cmds = dataset.get("bot_commands_usage") or []
+    lines.extend(["", "## 3. Chat Commands Usage (встроенный чат-бот TG_BOT)"])
+    if not bot_cmds:
+        lines.append("Команд и callback-нажатий в чат-боте пока не зафиксировано.")
+    else:
+        lines.append("| № | Команда / Callback | Тип | Вызовов | Личка | Группа | Доля | Уникальных учеников |")
+        lines.append("|---:|---|---|---:|---:|---:|---:|---:|")
+        for idx, b in enumerate(bot_cmds, 1):
+            lines.append(
+                f"| {idx} | {b['action_key']} | {b['event_type']} | {b['calls']} | {b['private_calls']} | {b['group_calls']} | {b['share_pct']}% | {b['unique_users']} |"
+            )
+
+    lines.extend(["", "## 4. Куда чаще нажимают в приложении (TG_APP / Web / PWA)"])
     top_actions = dataset.get("top_actions") or []
     if not top_actions:
-        lines.append("Кликов пока не зафиксировано.")
+        lines.append("Кликов в интерфейсе пока не зафиксировано.")
     else:
         lines.append("| № | Действие | Ключ | Кликов | Доля | Уникальных учеников |")
         lines.append("|---:|---|---|---:|---:|---:|")
@@ -2331,51 +2775,54 @@ def _format_analytics_ai_txt(dataset: Dict[str, Any]) -> str:
 
     daily = dataset.get("daily_activity") or []
     if daily:
-        lines.extend(["", "## 3. Активность по дням (UTC+5)", "| Дата | Уникальных учеников | Заходов | Кликов |", "|---|---:|---:|---:|"])
+        lines.extend(["", "## 5. Активность по дням (UTC+5)", "| Дата | Уникальных учеников | Заходов | Действий (клики+бот) |", "|---|---:|---:|---:|"])
         for d in daily:
             lines.append(f"| {d['date']} | {d['unique_users']} | {d['visits']} | {d['clicks']} |")
 
     hourly = dataset.get("hourly_activity") or []
     if hourly:
-        lines.extend(["", "## 4. Активность по часам (UTC+5)", "| Час | Заходов | Кликов |", "|---|---:|---:|"])
+        lines.extend(["", "## 6. Активность по часам (UTC+5)", "| Час | Заходов | Действий (клики+бот) |", "|---|---:|---:|"])
         for h in hourly:
             lines.append(f"| {h['hour']} | {h['visits']} | {h['clicks']} |")
 
-    active_list = [u for u in dataset.get("users") or [] if (u["visits"] > 0 or u["clicks"] > 0)]
-    inactive_count = max(0, len(dataset.get("users") or []) - len(active_list))
-    lines.extend(["", f"## 5. Активные ученики ({len(active_list)}, ещё не заходили за период: {inactive_count})"])
+    active_list = [u for u in dataset.get("users") or [] if u.get("segment") != "inactive"]
+    lines.extend(["", f"## 7. Профили активных одноклассников ({len(active_list)}, без активности: {segs.get('inactive_count', 0)})"])
     if not active_list:
-        lines.append("За этот период активных пользователей нет.")
+        lines.append("За этот период активных одноклассников нет.")
     else:
-        lines.append("| Ученик | Ник | Статус | Платформа | Заходы | Клики | Последняя активность | Топ действий |")
-        lines.append("|---|---|---|---|---:|---:|---|---|")
+        lines.append("| Ученик | Ник | Сегмент | Поверхности | Заходы | Клики UI | Бот TG_BOT | Последняя активность | Топ действий |")
+        lines.append("|---|---|---|---|---:|---:|---:|---|---|")
         for u in active_list:
             nick_disp = f"@{u['nick'].lstrip('@')}" if u.get("nick") else f"ID {u['user_id']}"
             top_u = ", ".join(f"{x['label']} ({x['count']})" for x in u.get("top_actions") or []) or (u.get("last_action") or "—")
+            surf_u = ", ".join(u.get("surfaces") or [u.get("platform", "Web")])
             lines.append(
-                f"| {u['name']} | {nick_disp} | {u['status']} | {u['platform']} | {u['visits']} | {u['clicks']} | {u['last_seen']} | {top_u} |"
+                f"| {u['name']} | {nick_disp} | {u.get('segment_label', '')} | {surf_u} | {u['visits']} | {u['clicks']} | {u.get('bot_calls', 0)} | {u['last_seen']} | {top_u} |"
             )
 
     ev_list = (dataset.get("events") or [])[-400:]
-    lines.extend(["", f"## 6. Хронология событий (последние {len(ev_list)})"])
+    lines.extend(["", f"## 8. Хронология событий (последние {len(ev_list)})"])
     if not ev_list:
         lines.append("Журнал событий пуст.")
     else:
         for ev in ev_list:
             nick_disp = f"@{ev['nick'].lstrip('@')}, " if ev.get("nick") else ""
-            lines.append(f"[{ev['time']}] {ev['name']} ({nick_disp}{ev['platform']}) | {ev['type']} | {ev['label']}")
+            c_part = f", {ev['chat_type']}" if ev.get("chat_type") else ""
+            lines.append(f"[{ev['time']}] {ev['name']} ({nick_disp}{ev['platform']}{c_part}) | {ev['type']} | {ev['label']}")
 
     sb_hist = dataset.get("supabase_history") or {}
     sb_users = sb_hist.get("users_summary") or []
     sb_events = (sb_hist.get("events") or [])[-100:]
     if sb_users or sb_events:
-        lines.extend(["", "## 7. История из постоянной БД (Supabase — сохраняется между деплоями)"])
+        lines.extend(["", "## 9. История из постоянной БД (Supabase — сохраняется между деплоями)"])
         if sb_users:
-            lines.append("| Ученик | Ник | Действий в БД | Последняя активность в БД | Последнее действие |")
-            lines.append("|---|---|---:|---|---|")
+            lines.append("| Ученик | Ник | Поверхность | Записей в БД | Всего событий БД | Последняя активность | Последнее действие |")
+            lines.append("|---|---|---|---:|---:|---|---|")
             for u in sb_users:
                 nick_disp = f"@{u['nick'].lstrip('@')}" if u.get("nick") else f"ID {u['user_id']}"
-                lines.append(f"| {u['name']} | {nick_disp} | {u['db_actions']} | {u['last_seen']} | {u['last_action']} |")
+                lines.append(
+                    f"| {u['name']} | {nick_disp} | {u.get('last_platform') or '—'} | {u.get('write_actions', 0)} | {u['db_actions']} | {u['last_seen']} | {u['last_action']} |"
+                )
         if sb_events:
             lines.extend(["", f"Последние события из БД ({len(sb_events)}):"])
             for ev in sb_events:
@@ -2386,7 +2833,7 @@ def _format_analytics_ai_txt(dataset: Dict[str, Any]) -> str:
     fb_items = fb.get("items") or []
     lines.extend([
         "",
-        f"## 8. Фидбек и рекомендации учеников (всего: {len(fb_items)}, новых: {fb.get('counts', {}).get('new', 0)}, заблокировано антиспамом: {fb.get('spam_blocked', 0)})",
+        f"## 10. Фидбек и рекомендации учеников (всего: {len(fb_items)}, новых: {fb.get('counts', {}).get('new', 0)}, заблокировано антиспамом: {fb.get('spam_blocked', 0)})",
     ])
     if not fb_items:
         lines.append("Отзывов и рекомендаций пока нет.")
@@ -2412,6 +2859,8 @@ def get_admin_analytics(request: Request, user_id: int = 0, admin_secret: Option
         "status": "ok",
         "server_time": time.time(),
         "summary": dataset["summary"],
+        "segments": dataset["segments"],
+        "bot_commands_usage": dataset["bot_commands_usage"],
         "top_actions": dataset["top_actions"][:20],
         "users": dataset["users"],
         "recent_feed": dataset["recent_feed"],
@@ -2488,6 +2937,7 @@ async def reset_admin_analytics(request: Request, user_id: int = 0, admin_secret
         _ANALYTICS_STATE["events"].clear()
         _ANALYTICS_STATE["pending_events"].clear()
         _ANALYTICS_STATE["dirty"] = False
+        _PASSIVE_DB_TOUCH_THROTTLE.clear()
     await asyncio.to_thread(clear_analytics_snapshot)
     return {"status": "ok"}
 

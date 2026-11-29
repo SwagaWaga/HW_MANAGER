@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS public.users (
     role TEXT DEFAULT 'student' CHECK (role IN ('student', 'teacher', 'admin', 'moderator')),
     class_name TEXT DEFAULT '10-А', -- Класс (например, 10-А, 10-Б)
     is_verified BOOLEAN DEFAULT TRUE, -- Флаг верификации (для закрытого доступа школы)
+    last_seen_at TIMESTAMPTZ, -- Последний визит/активность (Mini App, Web, PWA или TG_BOT)
+    last_platform TEXT DEFAULT 'TG_BOT', -- TG_APP | TG_BOT | Web | PWA
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -99,3 +101,26 @@ CREATE POLICY "Allow all on completions" ON public.user_completions FOR ALL USIN
 CREATE POLICY "Allow all on materials" ON public.task_materials FOR ALL USING (true);
 CREATE POLICY "Allow all on prefs" ON public.user_notification_prefs FOR ALL USING (true);
 CREATE POLICY "Allow all on group_chats" ON public.group_chats FOR ALL USING (true);
+
+-- 6. Таблица событий аналитики (пассивные заходы, клики и команды TG-бота)
+ALTER TABLE public.users
+    ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS last_platform TEXT DEFAULT 'TG_BOT';
+
+CREATE TABLE IF NOT EXISTS public.analytics_events (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id BIGINT REFERENCES public.users(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL DEFAULT 'Web',       -- 'TG_APP' | 'TG_BOT' | 'Web' | 'PWA'
+    event_type TEXT NOT NULL DEFAULT 'click',   -- 'app_opened' | 'click' | 'visit' | 'leave' | 'bot_command' | 'bot_callback'
+    action_key TEXT NOT NULL,
+    label TEXT DEFAULT '',
+    chat_type TEXT DEFAULT NULL,                -- 'private' | 'group' | 'supergroup' | NULL
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sb_analytics_events_created_at ON public.analytics_events(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sb_analytics_events_user_created ON public.analytics_events(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sb_analytics_events_platform_type ON public.analytics_events(platform, event_type);
+
+ALTER TABLE public.analytics_events ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow all on analytics_events" ON public.analytics_events FOR ALL USING (true);

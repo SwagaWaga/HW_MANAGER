@@ -9,9 +9,17 @@ from datetime import datetime, timezone
 from dotenv import load_dotenv
 
 try:
-    from app.database.admin_config import is_admin_identity, resolve_effective_role
+    from app.database.admin_config import (
+        is_admin_identity,
+        resolve_effective_role,
+        is_excluded_analytics_identity,
+    )
 except ImportError:
-    from admin_config import is_admin_identity, resolve_effective_role
+    from admin_config import (
+        is_admin_identity,
+        resolve_effective_role,
+        is_excluded_analytics_identity,
+    )
 
 load_dotenv()
 
@@ -1595,52 +1603,267 @@ def _delete_material_json_row(caption: str) -> None:
         logger.warning(f"_delete_material_json_row({caption}) note: {e}")
 
 
+_SB_ANALYTICS_TABLE_SUPPORTED: Optional[bool] = None
+_SB_USERS_PRESENCE_SUPPORTED: Optional[bool] = None
+
+
+def _is_missing_schema_error(err: Exception) -> bool:
+    msg = str(err).lower()
+    return any(tok in msg for tok in ("42p01", "42703", "pgrst204", "pgrst205", "does not exist", "could not find"))
+
+
+def _norm_analytics_platform(val: Optional[str]) -> str:
+    p = str(val or "Web").strip()
+    low = p.lower()
+    if low in ("tg", "tg_app", "tg app", "telegram", "webapp"):
+        return "TG_APP"
+    if low in ("tg_bot", "tg bot", "bot"):
+        return "TG_BOT"
+    if low == "pwa":
+        return "PWA"
+    if low == "web":
+        return "Web"
+    return p[:24] or "Web"
+
+
+def _epoch_to_iso(ts: Optional[float] = None) -> str:
+    val = float(ts) if ts and float(ts) > 0 else time.time()
+    return datetime.fromtimestamp(val, tz=timezone.utc).isoformat()
+
+
+def touch_user_presence_supabase(
+    user_id: int,
+    platform: str,
+    telegram_nick: Optional[str] = None,
+    full_name: Optional[str] = None,
+    ts: Optional[float] = None,
+) -> bool:
+    """Throttled helper updating users.last_seen_at & users.last_platform in Supabase."""
+    global _SB_USERS_PRESENCE_SUPPORTED
+    try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        return False
+    if uid <= 0 or is_excluded_analytics_identity(user_id=uid, telegram_nick=telegram_nick):
+        return False
+
+    client = get_supabase_client()
+    if not client:
+        return False
+
+    norm_plat = _norm_analytics_platform(platform)
+    now_iso = _epoch_to_iso(ts)
+    try:
+        _ensure_user_exists(uid)
+        u_info = get_user(uid) or {}
+        if is_excluded_analytics_identity(
+            user_id=uid,
+            telegram_nick=telegram_nick or u_info.get("telegram_nick"),
+            role=u_info.get("role"),
+        ):
+            return False
+
+        if _SB_USERS_PRESENCE_SUPPORTED is not False:
+            try:
+                upd_data: Dict[str, Any] = {
+                    "last_seen_at": now_iso,
+                    "last_platform": norm_plat,
+                    "updated_at": now_iso,
+                }
+                client.table("users").update(upd_data).eq("id", uid).execute()
+                _SB_USERS_PRESENCE_SUPPORTED = True
+                return True
+            except Exception as col_err:
+                if _is_missing_schema_error(col_err):
+                    _SB_USERS_PRESENCE_SUPPORTED = False
+                else:
+                    raise
+
+        client.table("users").update({"updated_at": now_iso}).eq("id", uid).execute()
+        return True
+    except Exception as e:
+        logger.debug(f"touch_user_presence_supabase note: {e}")
+        return False
+
+
+def insert_analytics_events_supabase(events: List[Dict[str, Any]]) -> bool:
+    """Batch inserts events into public.analytics_events (non-blocking schema-safe)."""
+    global _SB_ANALYTICS_TABLE_SUPPORTED
+    if _SB_ANALYTICS_TABLE_SUPPORTED is False or not events:
+        return False
+    client = get_supabase_client()
+    if not client:
+        return False
+
+    rows: List[Dict[str, Any]] = []
+    uids_seen: Set[int] = set()
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        try:
+            uid = int(ev.get("user_id") or 0)
+        except (TypeError, ValueError):
+            uid = 0
+        if uid <= 0 or is_excluded_analytics_identity(user_id=uid):
+            continue
+        u_info = get_user(uid) or {}
+        if is_excluded_analytics_identity(
+            user_id=uid,
+            telegram_nick=u_info.get("telegram_nick"),
+            role=u_info.get("role"),
+        ):
+            continue
+        uids_seen.add(uid)
+        ev_type = str(ev.get("type") or ev.get("event_type") or "click")[:24]
+        ev_key = str(ev.get("key") or ev.get("action_key") or ev_type)[:100]
+        label = str(ev.get("label") or ev_key)[:140]
+        plat = _norm_analytics_platform(ev.get("platform"))
+        chat_type = str(ev.get("chat_type") or "").strip()[:16] or None
+        rows.append({
+            "user_id": uid,
+            "platform": plat,
+            "event_type": ev_type,
+            "action_key": ev_key,
+            "label": label,
+            "chat_type": chat_type,
+            "created_at": _epoch_to_iso(ev.get("ts")),
+        })
+
+    if not rows:
+        return True
+
+    try:
+        for uid in uids_seen:
+            if uid not in _KNOWN_USERS:
+                _ensure_user_exists(uid)
+        client.table("analytics_events").insert(rows).execute()
+        _SB_ANALYTICS_TABLE_SUPPORTED = True
+        return True
+    except Exception as e:
+        if _is_missing_schema_error(e):
+            _SB_ANALYTICS_TABLE_SUPPORTED = False
+        logger.debug(f"insert_analytics_events_supabase note: {e}")
+        return False
+
+
+def _load_analytics_events_table_supabase(limit: int = 1500) -> List[Dict[str, Any]]:
+    global _SB_ANALYTICS_TABLE_SUPPORTED
+    if _SB_ANALYTICS_TABLE_SUPPORTED is False:
+        return []
+    client = get_supabase_client()
+    if not client:
+        return []
+    try:
+        res = (
+            client.table("analytics_events")
+            .select("id, user_id, platform, event_type, action_key, label, chat_type, created_at")
+            .order("id", desc=True)
+            .limit(int(limit))
+            .execute()
+        )
+        _SB_ANALYTICS_TABLE_SUPPORTED = True
+        out: List[Dict[str, Any]] = []
+        for r in reversed(res.data or []):
+            uid = int(r.get("user_id") or 0)
+            if uid <= 0:
+                continue
+            out.append({
+                "ts": _parse_iso_to_epoch(r.get("created_at")),
+                "user_id": uid,
+                "type": str(r.get("event_type") or "click")[:24],
+                "key": str(r.get("action_key") or "")[:100],
+                "label": str(r.get("label") or "")[:140],
+                "platform": _norm_analytics_platform(r.get("platform")),
+                "chat_type": str(r.get("chat_type") or "")[:16],
+            })
+        return out
+    except Exception as e:
+        if _is_missing_schema_error(e):
+            _SB_ANALYTICS_TABLE_SUPPORTED = False
+        logger.debug(f"_load_analytics_events_table_supabase note: {e}")
+        return []
+
+
 def load_analytics_snapshot_supabase() -> Tuple[Dict[int, Dict[str, Any]], Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
-    """Загружает сохранённый снимок аналитики из постоянной таблицы Supabase (переживает деплои Render)."""
+    """Загружает сохранённую аналитику из Supabase (таблица analytics_events + [ANALYTICS_SNAPSHOT] + presence в users)."""
     users_map: Dict[int, Dict[str, Any]] = {}
     actions_map: Dict[str, Dict[str, Any]] = {}
     log_events: List[Dict[str, Any]] = []
     data = _load_material_json_row(ANALYTICS_SNAPSHOT_CAPTION)
-    if not data:
-        return users_map, actions_map, log_events
+    if data:
+        for u in data.get("users") or []:
+            uid = int(u.get("user_id") or 0)
+            if uid <= 0:
+                continue
+            users_map[uid] = {
+                "user_id": uid,
+                "name": str(u.get("name") or "")[:120],
+                "nick": str(u.get("nick") or "")[:80],
+                "platform": _norm_analytics_platform(u.get("platform")),
+                "visits": int(u.get("visits") or 0),
+                "clicks": int(u.get("clicks") or 0),
+                "last_seen": float(u.get("last_seen") or 0.0),
+                "first_seen": float(u.get("first_seen") or 0.0),
+                "last_action": str(u.get("last_action") or "")[:140],
+                "explicit_offline": bool(u.get("explicit_offline")),
+            }
+        for a in data.get("actions") or []:
+            k = str(a.get("key") or "")[:100]
+            if not k:
+                continue
+            actions_map[k] = {
+                "key": k,
+                "label": str(a.get("label") or k)[:120],
+                "clicks": int(a.get("clicks") or 0),
+            }
+        for ev in data.get("events") or []:
+            uid = int(ev.get("user_id") or 0)
+            if uid <= 0:
+                continue
+            log_events.append({
+                "ts": float(ev.get("ts") or 0.0),
+                "user_id": uid,
+                "type": str(ev.get("type") or "click")[:24],
+                "key": str(ev.get("key") or "")[:100],
+                "label": str(ev.get("label") or "")[:140],
+                "platform": _norm_analytics_platform(ev.get("platform")),
+                "chat_type": str(ev.get("chat_type") or "")[:16],
+            })
 
-    for u in data.get("users") or []:
-        uid = int(u.get("user_id") or 0)
-        if uid <= 0:
-            continue
-        users_map[uid] = {
-            "user_id": uid,
-            "name": str(u.get("name") or "")[:120],
-            "nick": str(u.get("nick") or "")[:80],
-            "platform": str(u.get("platform") or "Web")[:24],
-            "visits": int(u.get("visits") or 0),
-            "clicks": int(u.get("clicks") or 0),
-            "last_seen": float(u.get("last_seen") or 0.0),
-            "first_seen": float(u.get("first_seen") or 0.0),
-            "last_action": str(u.get("last_action") or "")[:140],
-            "explicit_offline": bool(u.get("explicit_offline")),
+    # Подтягиваем реальные строки из public.analytics_events и объединяем без дублей
+    table_events = _load_analytics_events_table_supabase(limit=1500)
+    if table_events:
+        seen = {
+            (round(float(e.get("ts") or 0.0), 1), int(e.get("user_id") or 0), str(e.get("type") or ""), str(e.get("key") or ""))
+            for e in log_events
         }
-    for a in data.get("actions") or []:
-        k = str(a.get("key") or "")[:100]
-        if not k:
-            continue
-        actions_map[k] = {
-            "key": k,
-            "label": str(a.get("label") or k)[:120],
-            "clicks": int(a.get("clicks") or 0),
-        }
-    for ev in data.get("events") or []:
-        uid = int(ev.get("user_id") or 0)
-        if uid <= 0:
-            continue
-        log_events.append({
-            "ts": float(ev.get("ts") or 0.0),
-            "user_id": uid,
-            "type": str(ev.get("type") or "click")[:24],
-            "key": str(ev.get("key") or "")[:100],
-            "label": str(ev.get("label") or "")[:140],
-            "platform": str(ev.get("platform") or "Web")[:24],
-        })
+        for ev in table_events:
+            sig = (round(float(ev.get("ts") or 0.0), 1), int(ev.get("user_id") or 0), str(ev.get("type") or ""), str(ev.get("key") or ""))
+            if sig not in seen:
+                seen.add(sig)
+                log_events.append(ev)
+                uid = ev["user_id"]
+                u_cur = users_map.setdefault(uid, {
+                    "user_id": uid,
+                    "name": "",
+                    "nick": "",
+                    "platform": ev["platform"],
+                    "visits": 0,
+                    "clicks": 0,
+                    "last_seen": 0.0,
+                    "first_seen": ev["ts"],
+                    "last_action": "",
+                    "explicit_offline": False,
+                })
+                if ev["ts"] >= float(u_cur.get("last_seen") or 0.0):
+                    u_cur["last_seen"] = ev["ts"]
+                    u_cur["platform"] = ev["platform"]
+                    u_cur["last_action"] = ev["label"]
+                if ev["ts"] > 0 and (float(u_cur.get("first_seen") or 0.0) <= 0 or ev["ts"] < float(u_cur["first_seen"])):
+                    u_cur["first_seen"] = ev["ts"]
+        log_events.sort(key=lambda x: float(x.get("ts") or 0.0))
+        log_events = log_events[-1500:]
+
     return users_map, actions_map, log_events
 
 
@@ -1648,11 +1871,15 @@ def save_analytics_snapshot_supabase(
     users_items: List[Dict[str, Any]],
     actions_items: List[Dict[str, Any]],
     events_items: List[Dict[str, Any]],
+    new_events: Optional[List[Dict[str, Any]]] = None,
 ) -> bool:
-    """Атомарно сохраняет снимок аналитики в Supabase, чтобы статистика не сбрасывалась при деплое."""
+    """Атомарно сохраняет снимок аналитики и дописывает новые события в public.analytics_events."""
+    if new_events:
+        insert_analytics_events_supabase(new_events)
+
     compact_events = events_items[-700:]
     payload = {
-        "v": 1,
+        "v": 2,
         "saved_at": time.time(),
         "users": users_items,
         "actions": actions_items,
@@ -1666,8 +1893,30 @@ def save_analytics_snapshot_supabase(
 
 
 def clear_analytics_snapshot_supabase() -> None:
-    """Удаляет сохранённый снимок аналитики из Supabase по кнопке сброса администратора."""
+    """Очищает всю аналитику в Supabase (снимок, public.analytics_events и last_seen_at), не трогая Д/З и отзывы."""
+    global _SB_ANALYTICS_TABLE_SUPPORTED, _SB_USERS_PRESENCE_SUPPORTED
     _delete_material_json_row(ANALYTICS_SNAPSHOT_CAPTION)
+    client = get_supabase_client()
+    if not client:
+        return
+    if _SB_ANALYTICS_TABLE_SUPPORTED is not False:
+        try:
+            client.table("analytics_events").delete().neq("id", 0).execute()
+            _SB_ANALYTICS_TABLE_SUPPORTED = True
+        except Exception as e:
+            if _is_missing_schema_error(e):
+                _SB_ANALYTICS_TABLE_SUPPORTED = False
+            else:
+                logger.warning(f"clear analytics_events note: {e}")
+    if _SB_USERS_PRESENCE_SUPPORTED is not False:
+        try:
+            client.table("users").update({"last_seen_at": None, "last_platform": None}).neq("id", 0).execute()
+            _SB_USERS_PRESENCE_SUPPORTED = True
+        except Exception as e:
+            if _is_missing_schema_error(e):
+                _SB_USERS_PRESENCE_SUPPORTED = False
+            else:
+                logger.debug(f"clear users presence note: {e}")
 
 
 def load_feedback_snapshot_supabase() -> Optional[Dict[str, Any]]:
@@ -1707,14 +1956,29 @@ def save_read_state_snapshot_supabase(users_read_map: Dict[str, Dict[str, int]])
 
 
 def get_supabase_historical_activity(limit: int = 250) -> Dict[str, Any]:
-    """Восстанавливает реальную историю действий из постоянных таблиц Supabase (users, tasks, completions, materials)."""
+    """Восстанавливает реальную историю действий из постоянных таблиц Supabase (без админов и тестовых аккаунтов)."""
+    global _SB_USERS_PRESENCE_SUPPORTED
     client = get_supabase_client()
     if not client:
-        return {"events": [], "users_summary": []}
+        return {"events": [], "users_summary": [], "excluded_uids": []}
 
     try:
+        def _query_users():
+            global _SB_USERS_PRESENCE_SUPPORTED
+            if _SB_USERS_PRESENCE_SUPPORTED is not False:
+                try:
+                    res = client.table("users").select("id, telegram_nick, full_name, role, last_seen_at, last_platform, created_at, updated_at").execute()
+                    _SB_USERS_PRESENCE_SUPPORTED = True
+                    return res
+                except Exception as col_err:
+                    if _is_missing_schema_error(col_err):
+                        _SB_USERS_PRESENCE_SUPPORTED = False
+                    else:
+                        raise
+            return client.table("users").select("id, telegram_nick, full_name, role, created_at, updated_at").execute()
+
         with ThreadPoolExecutor(max_workers=4) as pool:
-            f_u = pool.submit(lambda: client.table("users").select("id, telegram_nick, full_name, created_at, updated_at").execute())
+            f_u = pool.submit(_query_users)
             f_t = pool.submit(lambda: client.table("tasks").select("id, user_id, subject, created_at").execute())
             f_c = pool.submit(lambda: client.table("user_completions").select("user_id, task_id, completed_at").execute())
             f_m = pool.submit(lambda: client.table("task_materials").select("id, task_id, uploader_id, caption, created_at").execute())
@@ -1726,38 +1990,60 @@ def get_supabase_historical_activity(limit: int = 250) -> Dict[str, Any]:
         users_by_id = {int(u["id"]): u for u in users_rows if u.get("id")}
         task_subj_by_id = {int(t["id"]): (t.get("subject") or "Д/З") for t in tasks_rows if t.get("id")}
 
+        excluded_uids: Set[int] = set()
+        for uid, u in users_by_id.items():
+            if is_excluded_analytics_identity(uid, u.get("telegram_nick"), u.get("role")):
+                excluded_uids.add(uid)
+
         events: List[Dict[str, Any]] = []
         user_stats: Dict[int, Dict[str, Any]] = {}
 
-        def _touch(uid: Optional[int], ts: float, label: str, kind: str) -> None:
+        def _touch(uid: Optional[int], ts: float, label: str, kind: str, is_write: bool = False, plat: str = "") -> None:
             if not uid or ts <= 0:
                 return
             u_int = int(uid)
-            events.append({"ts": ts, "user_id": u_int, "kind": kind, "label": label})
-            st = user_stats.setdefault(u_int, {"last_seen": 0.0, "last_action": "", "db_actions": 0})
+            u_row = users_by_id.get(u_int) or {}
+            if u_int in excluded_uids or is_excluded_analytics_identity(u_int, u_row.get("telegram_nick"), u_row.get("role")):
+                excluded_uids.add(u_int)
+                return
+            events.append({"ts": ts, "user_id": u_int, "kind": kind, "label": label, "platform": plat})
+            st = user_stats.setdefault(u_int, {"last_seen": 0.0, "last_action": "", "db_actions": 0, "write_actions": 0, "last_platform": ""})
             st["db_actions"] += 1
+            if is_write:
+                st["write_actions"] += 1
             if ts >= st["last_seen"]:
                 st["last_seen"] = ts
                 st["last_action"] = label
+                if plat:
+                    st["last_platform"] = _norm_analytics_platform(plat)
 
         for u in users_rows:
-            uid = u.get("id")
+            uid = int(u.get("id") or 0)
+            if uid <= 0:
+                continue
+            if is_excluded_analytics_identity(uid, u.get("telegram_nick"), u.get("role")):
+                excluded_uids.add(uid)
+                continue
             cr = _parse_iso_to_epoch(u.get("created_at"))
             up = _parse_iso_to_epoch(u.get("updated_at"))
+            ls = _parse_iso_to_epoch(u.get("last_seen_at"))
+            l_plat = _norm_analytics_platform(u.get("last_platform")) if u.get("last_platform") else ""
             if cr > 0:
                 _touch(uid, cr, "Первый вход / регистрация", "signup")
             if up > cr + 60:
                 _touch(uid, up, "Вход / обновление профиля", "sync")
+            if ls > 0:
+                _touch(uid, ls, f"Был в {l_plat or 'приложении'}", "presence", plat=l_plat)
 
         for t in tasks_rows:
             ts = _parse_iso_to_epoch(t.get("created_at"))
             subj = t.get("subject") or "Д/З"
-            _touch(t.get("user_id"), ts, f"Добавил Д/З: {subj}", "task")
+            _touch(t.get("user_id"), ts, f"Добавил Д/З: {subj}", "task", is_write=True)
 
         for c in comps_rows:
             ts = _parse_iso_to_epoch(c.get("completed_at"))
             subj = task_subj_by_id.get(int(c.get("task_id") or 0), "Д/З")
-            _touch(c.get("user_id"), ts, f"Отметил выполненным: {subj}", "completion")
+            _touch(c.get("user_id"), ts, f"Отметил выполненным: {subj}", "completion", is_write=True)
 
         for m in mats_rows:
             cap = str(m.get("caption") or "")
@@ -1766,9 +2052,9 @@ def get_supabase_historical_activity(limit: int = 250) -> Dict[str, Any]:
             ts = _parse_iso_to_epoch(m.get("created_at"))
             subj = task_subj_by_id.get(int(m.get("task_id") or 0), "Д/З")
             if cap.startswith("[COMMENT]"):
-                _touch(m.get("uploader_id"), ts, f"Комментарий к Д/З ({subj})", "comment")
+                _touch(m.get("uploader_id"), ts, f"Комментарий к Д/З ({subj})", "comment", is_write=True)
             else:
-                _touch(m.get("uploader_id"), ts, f"Загрузил материал к Д/З ({subj})", "material")
+                _touch(m.get("uploader_id"), ts, f"Загрузил материал к Д/З ({subj})", "material", is_write=True)
 
         events.sort(key=lambda e: e["ts"])
         if limit > 0:
@@ -1784,6 +2070,7 @@ def get_supabase_historical_activity(limit: int = 250) -> Dict[str, Any]:
                 "nick": u_info.get("telegram_nick") or "",
                 "kind": ev["kind"],
                 "label": ev["label"],
+                "platform": ev.get("platform") or "",
             })
 
         users_summary = []
@@ -1795,12 +2082,14 @@ def get_supabase_historical_activity(limit: int = 250) -> Dict[str, Any]:
                 "nick": u_info.get("telegram_nick") or "",
                 "last_seen": st["last_seen"],
                 "last_action": st["last_action"],
+                "last_platform": st["last_platform"],
                 "db_actions": st["db_actions"],
+                "write_actions": st["write_actions"],
             })
         users_summary.sort(key=lambda x: -x["last_seen"])
 
-        return {"events": enriched_events, "users_summary": users_summary}
+        return {"events": enriched_events, "users_summary": users_summary, "excluded_uids": sorted(excluded_uids)}
     except Exception as e:
         logger.warning(f"get_supabase_historical_activity note: {e}")
-        return {"events": [], "users_summary": []}
+        return {"events": [], "users_summary": [], "excluded_uids": []}
 

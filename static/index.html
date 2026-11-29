@@ -783,7 +783,7 @@
         </div>
       </div>
 
-      <!-- Нижний закреплённый блок: Скачать статистику для анализа в ИИ -->
+      <!-- Нижний закреплённый блок: Скачать статистику для анализа в ИИ и очистить -->
       <div class="px-4 sm:px-5 pt-2.5 pb-2.5 bg-[#f4f7fc]/90 dark:bg-white/[0.04] border-t border-slate-200/60 dark:border-white/[0.08] space-y-2 shrink-0">
         <div class="flex items-center gap-1.5">
           <button type="button" id="admin-download-txt-btn" onclick="downloadAnalyticsExport('txt')" class="flex-1 py-2 px-3 rounded-xl bg-[#2077cf] hover:bg-[#1a66b5] text-white text-[11.5px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition truncate">
@@ -794,12 +794,13 @@
           <button type="button" id="admin-copy-txt-btn" onclick="copyAnalyticsForAi()" class="py-2 px-2.5 rounded-xl bg-white dark:bg-white/[0.10] hover:bg-slate-50 dark:hover:bg-white/[0.16] text-slate-800 dark:text-white text-[11px] font-bold active:scale-95 transition shrink-0" title="Скопировать отчёт в буфер">Копия</button>
           <button type="button" id="admin-send-chat-btn" onclick="sendAnalyticsToTelegram('txt')" class="py-2 px-2.5 rounded-xl bg-[#16a34a]/12 hover:bg-[#16a34a]/20 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 text-[#15803d] dark:text-emerald-200 text-[11px] font-bold active:scale-95 transition shrink-0" title="Отправить файл отчёта в личный чат бота">В TG</button>
         </div>
+        <button type="button" id="admin-reset-btn" onclick="resetAnalyticsStats()" class="w-full py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/18 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 border border-rose-500/25 text-rose-600 dark:text-rose-300 text-[11.5px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition" title="Сбросить собранную аналитику после скачивания (Д/З и отзывы не затрагиваются)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5 shrink-0"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          <span>Очистить статистику</span>
+        </button>
         <div class="flex items-center justify-between gap-2 text-[10px] text-slate-400 dark:text-sky-100/55">
-          <span>Лёгкий буфер · 0 мс задержки UI</span>
-          <div class="flex items-center gap-2.5 shrink-0">
-            <span id="admin-last-updated" class="font-mono">—</span>
-            <button type="button" id="admin-reset-btn" onclick="resetAnalyticsStats()" class="font-bold text-rose-500 dark:text-rose-300 hover:underline active:scale-95 transition">Очистить</button>
-          </div>
+          <span>Админ и тесты исключены · 0 мс задержки UI</span>
+          <span id="admin-last-updated" class="font-mono shrink-0">—</span>
         </div>
       </div>
     </div>
@@ -9916,7 +9917,7 @@
       } catch (e) {}
     }
 
-    const CLIENT_APP_VERSION = 'v1.0.18';
+    const CLIENT_APP_VERSION = 'v1.0.19';
 
     function registerPwaServiceWorker() {
       if (!('serviceWorker' in navigator)) {
@@ -10079,7 +10080,7 @@
 
     function getClientPlatform() {
       if (typeof isPwaStandalone === 'function' && isPwaStandalone()) return 'PWA';
-      if (window.Telegram?.WebApp?.initData) return 'TG';
+      if (window.Telegram?.WebApp?.initData) return 'TG_APP';
       return 'Web';
     }
 
@@ -10095,6 +10096,9 @@
       'leaderboard-open-btn': ['open_leaderboard', 'Открыл рейтинг'],
       'notif-open-btn': ['open_settings', 'Открыл настройки'],
       'add-task-btn': ['open_add_task', 'Открыл добавление Д/З'],
+      'modal-submit-btn': ['submit_task', 'Опубликовал Д/З'],
+      'edit-submit-btn': ['submit_edit_task', 'Сохранил правку Д/З'],
+      'comment-submit-btn': ['send_comment', 'Отправил комментарий'],
       'photo-download-btn': ['download_material', 'Скачал файл/фото'],
       'photo-send-chat-btn': ['send_to_chat', 'Отправил файл в чат'],
       'photo-share-btn': ['share_material', 'Поделился файлом'],
@@ -10111,6 +10115,7 @@
       ["setFilter('overdue')", 'tab_overdue', 'Вкладка: Долги'],
       ['openDiscussionsModal', 'open_discussions', 'Обсуждения Д/З'],
       ['toggleCompletedSection', 'toggle_completed', 'Показал/скрыл сданные Д/З'],
+      ['markDone', 'toggle_task', 'Отметил выполнение Д/З'],
       ['unmarkDone', 'unmark_task', 'Вернул Д/З в работу'],
       ['toggleSubjectFilterPanel', 'subject_filter', 'Фильтр по предметам'],
       ['openScheduleModal', 'open_schedule', 'Открыл расписание'],
@@ -10120,12 +10125,18 @@
       ['openSettingsModal', 'open_settings', 'Настройки и профиль'],
       ['openFeedbackModal', 'open_feedback', 'Открыл отзывы и идеи'],
       ['openAddModal', 'open_add_task', 'Добавить Д/З'],
+      ['submitTask', 'submit_task', 'Опубликовал Д/З'],
+      ['submitEditTask', 'submit_edit_task', 'Сохранил правку Д/З'],
+      ['submitComment', 'send_comment', 'Отправил комментарий'],
       ['toggleTask', 'toggle_task', 'Отметил выполнение Д/З'],
       ['completeTask', 'toggle_task', 'Отметил выполнение Д/З'],
       ['openWorkloadMonthModal', 'open_workload_month', 'Календарь загруженности'],
-      ['viewMaterial', 'view_material', 'Просмотр материала'],
-      ['openPhotoModal', 'view_material', 'Просмотр материала'],
-      ['previewMaterial', 'view_material', 'Просмотр материала'],
+      ['openTaskPhoto', 'open_hw_photo', 'Открыл фото Д/З'],
+      ['openTaskMaterials', 'open_hw_photo', 'Открыл фото Д/З'],
+      ['openPhotoViewer', 'open_hw_photo', 'Открыл фото Д/З'],
+      ['openPhotoModal', 'open_hw_photo', 'Открыл фото Д/З'],
+      ['viewMaterial', 'open_hw_photo', 'Открыл фото Д/З'],
+      ['previewMaterial', 'open_hw_photo', 'Открыл фото Д/З'],
       ['downloadMaterial', 'download_material', 'Скачал материал'],
       ['downloadCurrentPhoto', 'download_material', 'Скачал материал'],
       ['sendMaterialToChat', 'send_to_chat', 'Отправил в чат Telegram'],
@@ -10182,8 +10193,16 @@
       hiddenAt: 0,
       maxQueue: 40,
 
+      isExcludedUser() {
+        if (typeof isRealAdmin === 'function' && isRealAdmin()) return true;
+        const uid = Number(userId) || 0;
+        if (uid <= 0 || uid === 12345 || uid === 999999999 || uid === 1087968824) return true;
+        const nick = String(userNick || '').trim().replace(/^@+/, '').toLowerCase();
+        return ['swaga_wagaa', 'guest', 'student123', 'groupanonymousbot'].includes(nick);
+      },
+
       enqueue(type, key, label) {
-        if (!userId) return;
+        if (!userId || this.isExcludedUser()) return;
         this.queue.push({ type, key, label });
         if (this.queue.length > this.maxQueue) {
           this.queue.splice(0, this.queue.length - this.maxQueue);
@@ -10215,7 +10234,7 @@
       },
 
       async flush(immediate = false, useBeacon = false) {
-        if (!this.queue.length || !userId || navigator.onLine === false) return;
+        if (!this.queue.length || !userId || this.isExcludedUser() || navigator.onLine === false) return;
         const batch = this.queue.splice(0, this.queue.length);
         const body = this.buildPayload(batch);
 
@@ -10239,13 +10258,14 @@
       },
 
       init() {
-        if (this.initialized) return;
+        if (this.initialized || this.isExcludedUser()) return;
         this.initialized = true;
 
-        this.enqueue('visit', 'app_open', 'Открыл приложение');
+        this.enqueue('visit', 'app_opened', 'Открыл приложение');
         this.scheduleIdleFlush(900);
 
         document.addEventListener('click', (e) => {
+          if (this.isExcludedUser()) return;
           const target = e.target;
           if (!target || typeof target.closest !== 'function') return;
           if (target.closest('#admin-analytics-modal, #admin-header-btn, [data-track-skip]')) return;
@@ -10539,9 +10559,10 @@
                 <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-[#0e223b] ${dotClass}"></span>
               </div>
               <div class="min-w-0">
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(u.name || `ID ${u.user_id}`)}</span>
-                  <span class="px-1.5 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/[0.10] text-[9px] font-bold text-slate-600 dark:text-sky-100/80 shrink-0">${escapeHtml(u.platform || 'Web')}</span>
+                  <span class="px-1.5 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/[0.10] text-[9px] font-bold text-slate-600 dark:text-sky-100/80 shrink-0">${escapeHtml(Array.isArray(u.surfaces) && u.surfaces.length ? u.surfaces.join(' + ') : (u.platform || 'Web'))}</span>
+                  ${u.segment_label ? `<span class="px-1.5 py-0.5 rounded-md bg-[#2077cf]/10 dark:bg-sky-400/15 text-[9px] font-bold text-[#2077cf] dark:text-sky-300 shrink-0">${escapeHtml(u.segment_label)}</span>` : ''}
                 </div>
                 <div class="text-[10.5px] ${statusColor} font-semibold truncate">${escapeHtml(statusText)} · ${escapeHtml(nickText)}</div>
                 ${u.last_action ? `<div class="text-[10.5px] text-slate-500 dark:text-sky-100/65 truncate mt-0.5">${escapeHtml(u.last_action)}</div>` : ''}
@@ -10550,6 +10571,7 @@
             <div class="text-right shrink-0 space-y-0.5">
               <div class="text-[11px] font-extrabold font-mono text-slate-800 dark:text-white">${Number(u.visits) || 0} <span class="text-[9.5px] font-semibold text-slate-400">заход</span></div>
               <div class="text-[11px] font-extrabold font-mono text-[#2077cf] dark:text-sky-300">${Number(u.clicks) || 0} <span class="text-[9.5px] font-semibold text-slate-400">клик</span></div>
+              ${Number(u.bot_calls) > 0 ? `<div class="text-[10.5px] font-extrabold font-mono text-emerald-600 dark:text-emerald-300">${Number(u.bot_calls)} <span class="text-[9.5px] font-semibold text-slate-400">бот</span></div>` : ''}
             </div>
           </div>
         `;
@@ -10580,10 +10602,10 @@
         const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
         showToast(
           isMobile
-            ? `Файл ${filename} скачан (папка «Загрузки»)`
-            : `Отчёт ${filename} скачан`,
+            ? `Файл ${filename} скачан — ниже можно «Очистить статистику»`
+            : `Отчёт ${filename} скачан — ниже можно «Очистить статистику»`,
           'success',
-          4000
+          4200
         );
       } catch (err) {
         showToast('Не удалось скачать отчёт', 'error');
@@ -10620,7 +10642,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         if (data.sent) {
           triggerHaptic('success');
-          showToast('Отчёт отправлен в ваш чат с ботом @my_hw_manager_bot', 'success', 4000);
+          showToast('Отчёт отправлен в Telegram — ниже можно «Очистить статистику»', 'success', 4200);
         } else if (data.reason === 'start_bot') {
           showToast('Сначала напишите /start боту @my_hw_manager_bot', 'info', 4200);
         } else {
@@ -10636,28 +10658,31 @@
     async function resetAnalyticsStats() {
       if (!isRealAdmin()) return;
       const btn = document.getElementById('admin-reset-btn');
+      const lbl = btn ? (btn.querySelector('span') || btn) : null;
       const now = Date.now();
       if (now > adminResetConfirmUntil) {
         adminResetConfirmUntil = now + 4000;
-        if (btn) btn.textContent = 'Точно очистить?';
+        if (lbl) lbl.textContent = 'Точно очистить?';
         setTimeout(() => {
-          if (Date.now() >= adminResetConfirmUntil && btn) btn.textContent = 'Очистить';
+          if (Date.now() >= adminResetConfirmUntil && lbl) lbl.textContent = 'Очистить статистику';
         }, 4100);
         return;
       }
       adminResetConfirmUntil = 0;
-      if (btn) btn.textContent = 'Очистка...';
+      if (btn) btn.disabled = true;
+      if (lbl) lbl.textContent = 'Очистка...';
       try {
         const res = await fetch(`/api/admin/analytics/reset?user_id=${encodeURIComponent(userId)}`, {
           method: 'POST'
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        showToast('Статистика очищена — начат новый сбор', 'success');
+        showToast('Статистика полностью очищена — начат новый сбор', 'success');
         await loadAdminAnalytics(false);
       } catch (err) {
         showToast('Не удалось очистить статистику', 'error');
       } finally {
-        if (btn) btn.textContent = 'Очистить';
+        if (btn) btn.disabled = false;
+        if (lbl) lbl.textContent = 'Очистить статистику';
       }
     }
 
