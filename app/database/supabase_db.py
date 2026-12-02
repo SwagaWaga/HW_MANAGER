@@ -14,11 +14,29 @@ try:
         resolve_effective_role,
         is_excluded_analytics_identity,
     )
+    from app.database.roster_utils import (
+        DEFAULT_CLASS_NAME,
+        normalize_class_name,
+        get_default_active_classes,
+        generate_opaque_token,
+        generate_short_login_code,
+        normalize_login_code,
+        hash_auth_token,
+    )
 except ImportError:
     from admin_config import (
         is_admin_identity,
         resolve_effective_role,
         is_excluded_analytics_identity,
+    )
+    from roster_utils import (
+        DEFAULT_CLASS_NAME,
+        normalize_class_name,
+        get_default_active_classes,
+        generate_opaque_token,
+        generate_short_login_code,
+        normalize_login_code,
+        hash_auth_token,
     )
 
 load_dotenv()
@@ -98,24 +116,57 @@ def _is_acting_admin(user_id: Optional[int]) -> bool:
     )
 
 
-def upsert_user(user_id: int, telegram_nick: Optional[str] = None, full_name: Optional[str] = None, role: Optional[str] = None, class_name: str = "10-А") -> bool:
+def invalidate_user_cache(user_id: Optional[int] = None) -> None:
+    with _CACHE_LOCK:
+        if user_id is None:
+            _USER_CACHE.clear()
+            _USERS_MAP_CACHE["ts"] = 0.0
+            _USERS_MAP_CACHE["data"] = {}
+            _KNOWN_USERS.clear()
+        else:
+            uid = int(user_id)
+            _USER_CACHE.pop(uid, None)
+            _USERS_MAP_CACHE["data"].pop(uid, None)
+            _USERS_MAP_CACHE["ts"] = 0.0
+            _KNOWN_USERS.discard(uid)
+
+
+def _normalize_user_record(row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not isinstance(row, dict):
+        return None
+    out = dict(row)
+    raw_cls = out.get("class_name")
+    out["class_name"] = normalize_class_name(raw_cls, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+    if "is_verified" in out and out["is_verified"] is not None:
+        out["is_verified"] = bool(out["is_verified"])
+    else:
+        # Fallback if DB row predates migration without is_verified
+        out["is_verified"] = True
+    out["has_phone"] = bool(out.pop("phone_hash", None) or out.get("has_phone"))
+    uid = out.get("id")
+    if is_admin_identity(user_id=uid, telegram_nick=out.get("telegram_nick"), role=out.get("role")):
+        out["is_verified"] = True
+    return out
+
+
+def upsert_user(
+    user_id: int,
+    telegram_nick: Optional[str] = None,
+    full_name: Optional[str] = None,
+    role: Optional[str] = None,
+    class_name: Optional[str] = None,
+    is_verified: Optional[bool] = None,
+    overwrite_class: bool = False,
+) -> bool:
     if telegram_nick and telegram_nick.strip().lower() in ("@ученик_10а", "@ник"):
         telegram_nick = None
     if full_name and full_name.strip() == "Ученик":
         full_name = None
 
-    existing_role = None
-    with _CACHE_LOCK:
-        cached = _USER_CACHE.get(user_id)
-        cached_data = cached[1] if cached else _USERS_MAP_CACHE["data"].get(user_id)
-        if cached_data:
-            existing_role = cached_data.get("role")
-    if existing_role is None and not is_admin_identity(user_id=user_id, telegram_nick=telegram_nick, role=role):
-        existing = get_user(user_id)
-        if isinstance(existing, dict):
-            existing_role = existing.get("role")
-            if not telegram_nick:
-                telegram_nick = existing.get("telegram_nick")
+    existing = get_user(user_id)
+    existing_role = existing.get("role") if isinstance(existing, dict) else None
+    if isinstance(existing, dict) and not telegram_nick:
+        telegram_nick = existing.get("telegram_nick")
 
     effective_role = resolve_effective_role(
         user_id=user_id,
@@ -124,29 +175,50 @@ def upsert_user(user_id: int, telegram_nick: Optional[str] = None, full_name: Op
         existing_role=existing_role,
     )
 
-    try:
-        from app.services.sync_service import sync_global_user
-        sync_global_user(user_id, telegram_nick=telegram_nick, full_name=full_name, role=effective_role, class_name=class_name, source="supabase")
-    except Exception:
-        pass
+    if isinstance(existing, dict):
+        if overwrite_class and class_name:
+            eff_class = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        else:
+            eff_class = normalize_class_name(existing.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        if is_verified is not None:
+            eff_verified = bool(is_verified)
+        else:
+            eff_verified = bool(existing.get("is_verified"))
+    else:
+        eff_class = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        if is_verified is not None:
+            eff_verified = bool(is_verified)
+        else:
+            eff_verified = is_admin_identity(user_id=user_id, telegram_nick=telegram_nick, role=effective_role)
+
+    if is_admin_identity(user_id=user_id, telegram_nick=telegram_nick, role=effective_role):
+        eff_verified = True
 
     client = get_supabase_client()
     if not client:
         return False
-    
+
     try:
-        data = {
+        data: Dict[str, Any] = {
             "id": user_id,
             "role": effective_role,
-            "class_name": class_name,
-            "updated_at": "now()"
+            "class_name": eff_class,
+            "is_verified": eff_verified,
+            "updated_at": "now()",
         }
         if telegram_nick:
             data["telegram_nick"] = telegram_nick
         if full_name:
             data["full_name"] = full_name
 
-        client.table("users").upsert(data, on_conflict="id").execute()
+        try:
+            client.table("users").upsert(data, on_conflict="id").execute()
+        except Exception as col_err:
+            if _is_missing_schema_error(col_err):
+                data.pop("is_verified", None)
+                client.table("users").upsert(data, on_conflict="id").execute()
+            else:
+                raise
         with _CACHE_LOCK:
             _KNOWN_USERS.add(user_id)
             cached = _USER_CACHE.get(user_id)
@@ -155,6 +227,8 @@ def upsert_user(user_id: int, telegram_nick: Optional[str] = None, full_name: Op
                 (telegram_nick and (not cached_data or cached_data.get("telegram_nick") != telegram_nick))
                 or (full_name and (not cached_data or cached_data.get("full_name") != full_name))
                 or (not cached_data or cached_data.get("role") != effective_role)
+                or (cached_data.get("class_name") != eff_class)
+                or (bool(cached_data.get("is_verified")) != eff_verified)
             )
             if profile_changed:
                 _USER_CACHE.pop(user_id, None)
@@ -165,7 +239,7 @@ def upsert_user(user_id: int, telegram_nick: Optional[str] = None, full_name: Op
         logger.error(f"Error in Supabase upsert_user: {e}")
         return False
 
-def _ensure_user_exists(user_id: int, class_name: str = "10-А") -> bool:
+def _ensure_user_exists(user_id: int, class_name: Optional[str] = None) -> bool:
     """Быстро гарантирует наличие пользователя без лишнего upsert/sync при каждом действии."""
     with _CACHE_LOCK:
         if user_id in _KNOWN_USERS:
@@ -190,8 +264,19 @@ def get_user(user_id: int) -> Optional[Dict[str, Any]]:
     if not client:
         return None
     try:
-        res = client.table("users").select("id, telegram_nick, full_name, role, class_name, created_at").eq("id", user_id).limit(1).execute()
-        row = res.data[0] if (res.data and len(res.data) > 0) else None
+        try:
+            res = client.table("users").select(
+                "id, telegram_nick, full_name, role, class_name, is_verified, phone_hash, created_at"
+            ).eq("id", user_id).limit(1).execute()
+        except Exception as col_err:
+            if _is_missing_schema_error(col_err):
+                res = client.table("users").select(
+                    "id, telegram_nick, full_name, role, class_name, is_verified, created_at"
+                ).eq("id", user_id).limit(1).execute()
+            else:
+                raise
+        raw_row = res.data[0] if (res.data and len(res.data) > 0) else None
+        row = _normalize_user_record(raw_row)
         if row:
             with _CACHE_LOCK:
                 _KNOWN_USERS.add(user_id)
@@ -201,13 +286,45 @@ def get_user(user_id: int) -> Optional[Dict[str, Any]]:
         logger.error(f"Error in Supabase get_user: {e}")
         return None
 
-def get_all_users(class_name: str = "10-А") -> List[Dict[str, Any]]:
+def get_all_users(class_name: Optional[str] = None, verified_only: bool = False) -> List[Dict[str, Any]]:
     client = get_supabase_client()
     if not client:
         return []
     try:
-        res = client.table("users").select("id, telegram_nick, full_name, role, class_name").execute()
-        return res.data or []
+        try:
+            q = client.table("users").select(
+                "id, telegram_nick, full_name, role, class_name, is_verified, phone_hash, created_at"
+            )
+            if class_name:
+                norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME)
+                if norm_cls == DEFAULT_CLASS_NAME:
+                    q = q.or_(f"class_name.eq.{norm_cls},class_name.is.null")
+                else:
+                    q = q.eq("class_name", norm_cls)
+            if verified_only:
+                q = q.eq("is_verified", True)
+            res = q.execute()
+        except Exception as col_err:
+            if _is_missing_schema_error(col_err):
+                q = client.table("users").select("id, telegram_nick, full_name, role, class_name, created_at")
+                if class_name:
+                    q = q.eq("class_name", normalize_class_name(class_name, default=DEFAULT_CLASS_NAME))
+                res = q.execute()
+            else:
+                raise
+        out: List[Dict[str, Any]] = []
+        for raw in (res.data or []):
+            norm_u = _normalize_user_record(raw)
+            if not norm_u:
+                continue
+            if verified_only and not norm_u.get("is_verified"):
+                continue
+            if class_name:
+                target_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME)
+                if norm_u.get("class_name") != target_cls:
+                    continue
+            out.append(norm_u)
+        return out
     except Exception as e:
         logger.error(f"Error in Supabase get_all_users: {e}")
         return []
@@ -218,11 +335,12 @@ def add_task(user_id: int, subject: str, description: str, due_date: str, class_
         return None
 
     try:
-        # 1. Ensure user exists
+        norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        # 1. Ensure user exists without overwriting their existing class_name
         if telegram_nick or full_name:
-            upsert_user(user_id, telegram_nick=telegram_nick, full_name=full_name, class_name=class_name)
+            upsert_user(user_id, telegram_nick=telegram_nick, full_name=full_name, class_name=norm_cls)
         else:
-            _ensure_user_exists(user_id, class_name=class_name)
+            _ensure_user_exists(user_id, class_name=norm_cls)
 
         # 2. Insert task
         task_data = {
@@ -230,7 +348,7 @@ def add_task(user_id: int, subject: str, description: str, due_date: str, class_
             "subject": subject,
             "description": description,
             "due_date": due_date,
-            "class_name": class_name
+            "class_name": norm_cls
         }
         res = client.table("tasks").insert(task_data).execute()
         if res.data and len(res.data) > 0:
@@ -254,6 +372,7 @@ def get_task_by_id(task_id: int) -> Optional[Dict[str, Any]]:
             row["author_nick"] = u_info.get("telegram_nick") or f"@ученик_{row.get('user_id')}"
             row["author_name"] = u_info.get("full_name") or ""
             row["role"] = u_info.get("role", "student")
+            row["class_name"] = normalize_class_name(row.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
             return row
     except Exception as e:
         logger.warning(f"Note: get_task_by_id with relation skipped: {e}")
@@ -263,6 +382,7 @@ def get_task_by_id(task_id: int) -> Optional[Dict[str, Any]]:
         res = client.table("tasks").select("*").eq("id", task_id).limit(1).execute()
         if res.data and len(res.data) > 0:
             row = res.data[0]
+            row["class_name"] = normalize_class_name(row.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
             uid = row.get("user_id")
             row["author_nick"] = f"@ученик_{uid}"
             row["author_name"] = ""
@@ -288,15 +408,16 @@ def _get_cached_feed_and_completions(
     class_name: str = "10-А",
     force_refresh: bool = False,
 ) -> Tuple[Optional[Dict[str, Any]], Set[int]]:
-    """Загружает общую ленту (tasks + task_materials + users) и выполнения пользователя параллельно с RAM-кэшем."""
+    """Загружает классовую ленту (tasks + task_materials + users) и выполнения пользователя параллельно с RAM-кэшем."""
     global _LAST_FEED_UNAVAILABLE
     client = get_supabase_client()
     if not client:
         return None, set()
 
+    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
     now = time.monotonic()
     with _CACHE_LOCK:
-        feed = _TASKS_FEED_CACHE.get(class_name)
+        feed = _TASKS_FEED_CACHE.get(norm_cls)
         feed_ok = (not force_refresh) and bool(feed and (now - feed["ts"] < FEED_CACHE_TTL))
         comp_entry = _COMPLETIONS_CACHE.get(user_id) if user_id > 0 else {"ts": now, "ids": set()}
         comp_ok = True if user_id <= 0 else ((not force_refresh) and bool(comp_entry and (now - comp_entry["ts"] < COMPLETIONS_CACHE_TTL)))
@@ -318,7 +439,12 @@ def _get_cached_feed_and_completions(
                 return {row["task_id"] for row in (comp_res.data or [])}
 
             def _fetch_tasks_plain():
-                res = client.table("tasks").select("*").order("due_date", desc=False).execute()
+                q = client.table("tasks").select("*")
+                if norm_cls == DEFAULT_CLASS_NAME:
+                    q = q.or_(f"class_name.eq.{norm_cls},class_name.is.null")
+                else:
+                    q = q.eq("class_name", norm_cls)
+                res = q.order("due_date", desc=False).execute()
                 return res.data or []
 
             def _fetch_materials_plain():
@@ -326,7 +452,13 @@ def _get_cached_feed_and_completions(
                 return res.data or []
 
             def _fetch_users_plain():
-                res = client.table("users").select("id, telegram_nick, full_name, role, class_name, created_at").execute()
+                try:
+                    res = client.table("users").select("id, telegram_nick, full_name, role, class_name, is_verified, phone_hash, created_at").execute()
+                except Exception as col_err:
+                    if _is_missing_schema_error(col_err):
+                        res = client.table("users").select("id, telegram_nick, full_name, role, class_name, is_verified, created_at").execute()
+                    else:
+                        raise
                 return res.data or []
 
             with ThreadPoolExecutor(max_workers=4) as pool:
@@ -347,7 +479,11 @@ def _get_cached_feed_and_completions(
                     mats_rows = f_mats.result()
                     if f_users is not None:
                         u_rows = f_users.result()
-                        users_map = {u["id"]: u for u in u_rows if "id" in u}
+                        users_map = {}
+                        for u in u_rows:
+                            norm_u = _normalize_user_record(u)
+                            if norm_u and "id" in norm_u:
+                                users_map[norm_u["id"]] = norm_u
                         with _CACHE_LOCK:
                             _USERS_MAP_CACHE["data"] = users_map
                             _USERS_MAP_CACHE["ts"] = time.monotonic()
@@ -364,12 +500,14 @@ def _get_cached_feed_and_completions(
                                 needed_uids.add(r["uploader_id"])
                         if needed_uids:
                             try:
-                                miss_res = client.table("users").select("id, telegram_nick, full_name, role, class_name, created_at").in_("id", list(needed_uids)).execute()
+                                miss_res = client.table("users").select("id, telegram_nick, full_name, role, class_name, is_verified, created_at").in_("id", list(needed_uids)).execute()
                                 if miss_res.data:
                                     with _CACHE_LOCK:
                                         for u in miss_res.data:
-                                            _USERS_MAP_CACHE["data"][u["id"]] = u
-                                            _KNOWN_USERS.add(u["id"])
+                                            norm_u = _normalize_user_record(u)
+                                            if norm_u and "id" in norm_u:
+                                                _USERS_MAP_CACHE["data"][norm_u["id"]] = norm_u
+                                                _KNOWN_USERS.add(norm_u["id"])
                                         users_map = dict(_USERS_MAP_CACHE["data"])
                             except Exception:
                                 pass
@@ -377,6 +515,9 @@ def _get_cached_feed_and_completions(
                     base_tasks: List[Dict[str, Any]] = []
                     task_id_set: Set[int] = set()
                     for row in tasks_rows:
+                        row_cls = normalize_class_name(row.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+                        if row_cls != norm_cls:
+                            continue
                         tid = row["id"]
                         task_id_set.add(tid)
                         uid = row.get("user_id")
@@ -389,6 +530,7 @@ def _get_cached_feed_and_completions(
                             "subject": row.get("subject"),
                             "description": row.get("description"),
                             "due_date": str(row.get("due_date")),
+                            "class_name": row_cls,
                             "last_edited_by": row.get("last_edited_by"),
                             "last_edited_by_name": row.get("last_edited_by_name"),
                             "last_edited_at": row.get("last_edited_at"),
@@ -426,7 +568,7 @@ def _get_cached_feed_and_completions(
                         "comments_count": comment_counts,
                     }
                     with _CACHE_LOCK:
-                        _TASKS_FEED_CACHE[class_name] = new_feed
+                        _TASKS_FEED_CACHE[norm_cls] = new_feed
                     feed = new_feed
 
             _LAST_FEED_UNAVAILABLE = False
@@ -440,7 +582,7 @@ def _get_cached_feed_and_completions(
 
     logger.error(f"Error in Supabase _get_cached_feed_and_completions: {last_err}")
     with _CACHE_LOCK:
-        stale_feed = _TASKS_FEED_CACHE.get(class_name)
+        stale_feed = _TASKS_FEED_CACHE.get(norm_cls)
         stale_comp = _COMPLETIONS_CACHE.get(user_id)
     _LAST_FEED_UNAVAILABLE = stale_feed is None
     return stale_feed, (stale_comp["ids"] if stale_comp else set())
@@ -1009,7 +1151,6 @@ def upsert_notification_prefs(
 # ─────────────────────────────────────────────────────────────
 
 import time
-import datetime
 
 # Кэширование таблицы лидеров в памяти на 4 часа (14400 секунд)
 # Резко сокращает обращения к Supabase и устраняет лаги / задержки для пользователей
@@ -1018,14 +1159,14 @@ LEADERBOARD_CACHE_TTL = 4 * 3600  # 4 часа
 
 def get_leaderboard(class_name: str = "10-А", force_refresh: bool = False) -> List[Dict[str, Any]]:
     """
-    Calculates leaderboard of most active contributors / editors:
+    Calculates class-isolated leaderboard of most active contributors / editors:
     - Added tasks: +5 pts
-    - Uploaded materials (photos): +3 pts
+    - Uploaded materials (photos/files): +3 pts
     - Completed tasks: +1 pt
-    Кэшируется в оперативной памяти на 4 часа для идеальной отзывчивости.
     """
+    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
     now = time.time()
-    cached = _LEADERBOARD_CACHE.get(class_name)
+    cached = _LEADERBOARD_CACHE.get(norm_cls)
     if not force_refresh and cached and (now - cached.get("timestamp", 0) < LEADERBOARD_CACHE_TTL):
         return cached.get("data", [])
 
@@ -1034,23 +1175,83 @@ def get_leaderboard(class_name: str = "10-А", force_refresh: bool = False) -> L
         return cached.get("data", []) if cached else []
     try:
         from collections import Counter
+
+        def _q_users():
+            try:
+                q = client.table("users").select("id, telegram_nick, full_name, role, class_name, is_verified")
+                if norm_cls == DEFAULT_CLASS_NAME:
+                    q = q.or_(f"class_name.eq.{norm_cls},class_name.is.null")
+                else:
+                    q = q.eq("class_name", norm_cls)
+                return q.execute()
+            except Exception as col_err:
+                if _is_missing_schema_error(col_err):
+                    return client.table("users").select("id, telegram_nick, full_name, role, class_name").eq("class_name", norm_cls).execute()
+                raise
+
+        def _q_tasks():
+            q = client.table("tasks").select("id, user_id, class_name")
+            if norm_cls == DEFAULT_CLASS_NAME:
+                q = q.or_(f"class_name.eq.{norm_cls},class_name.is.null")
+            else:
+                q = q.eq("class_name", norm_cls)
+            return q.execute()
+
         with ThreadPoolExecutor(max_workers=4) as pool:
-            f_users = pool.submit(lambda: client.table("users").select("id, telegram_nick, full_name, role, class_name").execute())
-            f_tasks = pool.submit(lambda: client.table("tasks").select("user_id").execute())
-            f_mats = pool.submit(lambda: client.table("task_materials").select("uploader_id, caption").execute())
-            f_comps = pool.submit(lambda: client.table("user_completions").select("user_id").execute())
+            f_users = pool.submit(_q_users)
+            f_tasks = pool.submit(_q_tasks)
+            f_mats = pool.submit(lambda: client.table("task_materials").select("task_id, uploader_id, caption").execute())
+            f_comps = pool.submit(lambda: client.table("user_completions").select("task_id, user_id").execute())
             users_res = f_users.result()
             tasks_res = f_tasks.result()
             materials_res = f_mats.result()
             comps_res = f_comps.result()
-        users_map = {u["id"]: u for u in (users_res.data or [])}
 
-        t_counts = Counter(t["user_id"] for t in (tasks_res.data or []) if t.get("user_id"))
-        m_counts = Counter(
-            m["uploader_id"] for m in (materials_res.data or [])
-            if m.get("uploader_id") and not str(m.get("caption") or "").startswith(("[ANALYTICS", "[FEEDBACK", "[READ_STATE"))
+        users_map: Dict[int, Dict[str, Any]] = {}
+        verified_uids: Set[int] = set()
+        for raw_u in (users_res.data or []):
+            u = _normalize_user_record(raw_u)
+            if not u or not u.get("id"):
+                continue
+            if u.get("class_name") != norm_cls:
+                continue
+            uid = int(u["id"])
+            if is_excluded_analytics_identity(uid, u.get("telegram_nick"), u.get("role")):
+                # Не фильтруем админов, если они реально участвуют в своём классе, но тестовых убираем
+                if uid in (12345, 999999999, 1087968824):
+                    continue
+            if u.get("is_verified"):
+                verified_uids.add(uid)
+                users_map[uid] = u
+
+        class_tasks = []
+        class_task_ids: Set[int] = set()
+        for t in (tasks_res.data or []):
+            t_cls = normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            if t_cls == norm_cls:
+                class_tasks.append(t)
+                if t.get("id") is not None:
+                    class_task_ids.add(int(t["id"]))
+
+        t_counts = Counter(
+            int(t["user_id"]) for t in class_tasks
+            if t.get("user_id") and int(t["user_id"]) in verified_uids
         )
-        c_counts = Counter(c["user_id"] for c in (comps_res.data or []) if c.get("user_id"))
+        m_counts = Counter(
+            int(m["uploader_id"]) for m in (materials_res.data or [])
+            if m.get("uploader_id")
+            and m.get("task_id") is not None
+            and int(m["task_id"]) in class_task_ids
+            and int(m["uploader_id"]) in verified_uids
+            and not str(m.get("caption") or "").startswith(("[COMMENT]", "[ANALYTICS", "[FEEDBACK", "[READ_STATE"))
+        )
+        c_counts = Counter(
+            int(c["user_id"]) for c in (comps_res.data or [])
+            if c.get("user_id")
+            and c.get("task_id") is not None
+            and int(c["task_id"]) in class_task_ids
+            and int(c["user_id"]) in verified_uids
+        )
 
         all_ids = set(users_map.keys()) | set(t_counts.keys()) | set(m_counts.keys()) | set(c_counts.keys())
         leaderboard = []
@@ -1091,7 +1292,7 @@ def get_leaderboard(class_name: str = "10-А", force_refresh: bool = False) -> L
             else:
                 item["badge"] = "Ученик"
 
-        _LEADERBOARD_CACHE[class_name] = {
+        _LEADERBOARD_CACHE[norm_cls] = {
             "timestamp": now,
             "data": leaderboard
         }
@@ -1114,7 +1315,8 @@ def cleanup_old_tasks(days: int = 30) -> int:
     if not client:
         return 0
     try:
-        cutoff_date = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+        import datetime as _dt
+        cutoff_date = (_dt.date.today() - _dt.timedelta(days=days)).isoformat()
         # Поиск заданий с дедлайном старше 30 дней
         res = client.table("tasks").select("id").lt("due_date", cutoff_date).execute()
         old_tasks = res.data or []
@@ -1163,14 +1365,15 @@ def upsert_group_chat(chat_id: int, title: str = "", chat_type: str = "group", a
     if not client:
         return False
     try:
+        norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
         data = {
             "chat_id": chat_id,
             "title": title or "Групповой чат",
             "chat_type": chat_type,
-            "class_name": class_name,
+            "class_name": norm_cls,
             "is_active": is_active,
             "remind_time": remind_time,
-            "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
+            "updated_at": datetime.now(timezone.utc).isoformat()
         }
         if added_by is not None:
             data["added_by"] = added_by
@@ -1188,7 +1391,9 @@ def get_group_chat(chat_id: int) -> Optional[Dict[str, Any]]:
     try:
         res = client.table("group_chats").select("*").eq("chat_id", chat_id).execute()
         if res.data and len(res.data) > 0:
-            return res.data[0]
+            row = dict(res.data[0])
+            row["class_name"] = normalize_class_name(row.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            return row
         return None
     except Exception as e:
         logger.error(f"Error in Supabase get_group_chat: {e}")
@@ -1201,7 +1406,12 @@ def get_active_group_chats() -> List[Dict[str, Any]]:
         return []
     try:
         res = client.table("group_chats").select("*").eq("is_active", 1).execute()
-        return res.data or []
+        out = []
+        for row in (res.data or []):
+            r = dict(row)
+            r["class_name"] = normalize_class_name(r.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            out.append(r)
+        return out
     except Exception as e:
         logger.error(f"Error in Supabase get_active_group_chats: {e}")
         return []
@@ -1214,7 +1424,7 @@ def set_group_reminder(chat_id: int, is_active: bool, remind_time: Optional[str]
     try:
         data = {
             "is_active": 1 if is_active else 0,
-            "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
+            "updated_at": datetime.now(timezone.utc).isoformat()
         }
         if remind_time:
             data["remind_time"] = remind_time
@@ -1225,14 +1435,24 @@ def set_group_reminder(chat_id: int, is_active: bool, remind_time: Optional[str]
         return False
 
 def get_all_subjects(class_name: str = "10-А") -> List[str]:
-    """Возвращает список всех уникальных предметов из базы данных."""
+    """Возвращает список всех уникальных предметов класса из базы данных."""
     client = get_supabase_client()
     if not client:
         return []
     try:
-        res = client.table("tasks").select("subject").or_(f"class_name.eq.{class_name},class_name.is.null").execute()
+        norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        q = client.table("tasks").select("subject, class_name")
+        if norm_cls == DEFAULT_CLASS_NAME:
+            q = q.or_(f"class_name.eq.{norm_cls},class_name.is.null")
+        else:
+            q = q.eq("class_name", norm_cls)
+        res = q.execute()
         rows = res.data or []
-        subjects = sorted(list({r["subject"].strip() for r in rows if r.get("subject")}))
+        subjects = sorted(list({
+            r["subject"].strip()
+            for r in rows
+            if r.get("subject") and (normalize_class_name(r.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME) == norm_cls
+        }))
         return subjects
     except Exception as e:
         logger.error(f"Error in Supabase get_all_subjects: {e}")
@@ -1241,19 +1461,27 @@ def get_all_subjects(class_name: str = "10-А") -> List[str]:
 def get_class_tasks_for_date(
     date_str: str,
     class_name: str = "10-А",
-    subject: Union[str, List[str], None] = None
+    subject: Any = None
 ) -> List[Dict[str, Any]]:
     """Возвращает все домашние задания класса на конкретную дату с прикрепленными материалами."""
     client = get_supabase_client()
     if not client:
         return []
     try:
+        norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
         query = client.table("tasks").select(
             "*, users!tasks_user_id_fkey(telegram_nick, full_name, role)"
-        ).eq("due_date", date_str).or_(f"class_name.eq.{class_name},class_name.is.null")
+        ).eq("due_date", date_str)
+        if norm_cls == DEFAULT_CLASS_NAME:
+            query = query.or_(f"class_name.eq.{norm_cls},class_name.is.null")
+        else:
+            query = query.eq("class_name", norm_cls)
 
         res = query.order("subject").order("id").execute()
-        rows = res.data or []
+        rows = [
+            r for r in (res.data or [])
+            if (normalize_class_name(r.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME) == norm_cls
+        ]
 
         # Фильтрация по предмету (поддерживает строку или список родственных предметов)
         if subject:
@@ -1287,7 +1515,7 @@ def get_class_tasks_for_date(
                 "author_nick": author_nick,
                 "author_name": author_name,
                 "role": u_info.get("role", "student"),
-                "class_name": row.get("class_name", class_name)
+                "class_name": norm_cls
             })
         task_ids = [t["id"] for t in tasks]
         materials_batch = get_materials_for_tasks_batch(task_ids)
@@ -1299,7 +1527,7 @@ def get_class_tasks_for_date(
         return []
 
 def get_upcoming_tasks_for_subject(
-    subject_query: Union[str, List[str]],
+    subject_query: Any,
     start_date_str: str,
     class_name: str = "10-А",
     limit: int = 5
@@ -1309,12 +1537,21 @@ def get_upcoming_tasks_for_subject(
     if not client:
         return []
     try:
+        norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
         query = client.table("tasks").select(
             "*, users!tasks_user_id_fkey(telegram_nick, full_name, role)"
-        ).gte("due_date", start_date_str).or_(f"class_name.eq.{class_name},class_name.is.null").order("due_date").order("id")
+        ).gte("due_date", start_date_str)
+        if norm_cls == DEFAULT_CLASS_NAME:
+            query = query.or_(f"class_name.eq.{norm_cls},class_name.is.null")
+        else:
+            query = query.eq("class_name", norm_cls)
+        query = query.order("due_date").order("id")
 
         res = query.execute()
-        rows = res.data or []
+        rows = [
+            r for r in (res.data or [])
+            if (normalize_class_name(r.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME) == norm_cls
+        ]
 
         if isinstance(subject_query, str):
             target_subjs = [subject_query.strip().lower()]
@@ -1346,7 +1583,7 @@ def get_upcoming_tasks_for_subject(
                 "author_nick": author_nick,
                 "author_name": author_name,
                 "role": u_info.get("role", "student"),
-                "class_name": row.get("class_name", class_name)
+                "class_name": norm_cls
             })
         task_ids = [t["id"] for t in tasks]
         materials_batch = get_materials_for_tasks_batch(task_ids)
@@ -2092,4 +2329,530 @@ def get_supabase_historical_activity(limit: int = 250) -> Dict[str, Any]:
     except Exception as e:
         logger.warning(f"get_supabase_historical_activity note: {e}")
         return {"events": [], "users_summary": [], "excluded_uids": []}
+
+
+# ─────────────────────────────────────────────────────────────
+# МУЛЬТИКЛАСС: РЕЕСТР ШКОЛЫ, ВЕРИФИКАЦИЯ, ЗАЯВКИ И ТОКЕНЫ АВТОРИЗАЦИИ
+# ─────────────────────────────────────────────────────────────
+
+def _class_sort_key(cls_name: str):
+    import re as _re
+    m = _re.match(r"^(\d{1,2})\s*[-–—]?\s*(.*)$", cls_name.strip())
+    if m:
+        return (0, int(m.group(1)), m.group(2).lower(), cls_name.lower())
+    return (1, 999, cls_name.lower(), cls_name.lower())
+
+
+def get_available_classes_supabase() -> List[str]:
+    client = get_supabase_client()
+    found: Set[str] = set()
+    for base_c in get_default_active_classes():
+        norm = normalize_class_name(base_c)
+        if norm:
+            found.add(norm)
+    if client:
+        try:
+            r_res = client.table("school_roster").select("class_name").execute()
+            for row in (r_res.data or []):
+                norm = normalize_class_name(row.get("class_name"))
+                if norm:
+                    found.add(norm)
+        except Exception as e:
+            if not _is_missing_schema_error(e):
+                logger.warning(f"get_available_classes roster note: {e}")
+        try:
+            try:
+                u_res = client.table("users").select("class_name, is_verified").eq("is_verified", True).execute()
+            except Exception as col_err:
+                if _is_missing_schema_error(col_err):
+                    u_res = client.table("users").select("class_name").execute()
+                else:
+                    raise
+            for row in (u_res.data or []):
+                norm = normalize_class_name(row.get("class_name"))
+                if norm:
+                    found.add(norm)
+        except Exception as e:
+            logger.warning(f"get_available_classes users note: {e}")
+    return sorted(found, key=_class_sort_key)
+
+
+def get_class_moderators_supabase(class_name: str) -> List[Dict[str, Any]]:
+    client = get_supabase_client()
+    if not client or not class_name:
+        return []
+    norm_cls = normalize_class_name(class_name)
+    if not norm_cls:
+        return []
+    try:
+        res = (
+            client.table("users")
+            .select("id, telegram_nick, full_name, role, class_name, is_verified")
+            .eq("role", "moderator")
+            .eq("class_name", norm_cls)
+            .eq("is_verified", True)
+            .execute()
+        )
+        return [_normalize_user_record(r) for r in (res.data or []) if r and r.get("id")]
+    except Exception as e:
+        if not _is_missing_schema_error(e):
+            logger.warning(f"get_class_moderators note: {e}")
+        return []
+
+
+def set_user_role_and_class_supabase(
+    user_id: int,
+    *,
+    role: Optional[str] = None,
+    class_name: Optional[str] = None,
+    is_verified: Optional[bool] = None,
+) -> bool:
+    client = get_supabase_client()
+    if not client or not user_id:
+        return False
+    uid = int(user_id)
+    try:
+        existing = get_user(uid)
+        upd: Dict[str, Any] = {"updated_at": _epoch_to_iso()}
+        if role is not None:
+            upd["role"] = role
+        if class_name is not None:
+            upd["class_name"] = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME)
+        if is_verified is not None:
+            upd["is_verified"] = bool(is_verified)
+            if is_verified:
+                upd["verified_at"] = _epoch_to_iso()
+        if existing:
+            client.table("users").update(upd).eq("id", uid).execute()
+        else:
+            row = {
+                "id": uid,
+                "role": role or "student",
+                "class_name": normalize_class_name(class_name, default=DEFAULT_CLASS_NAME),
+                "is_verified": bool(is_verified) if is_verified is not None else is_admin_identity(user_id=uid, role=role),
+                "updated_at": _epoch_to_iso(),
+            }
+            client.table("users").insert(row).execute()
+        invalidate_user_cache(uid)
+        invalidate_feed_cache()
+        _LEADERBOARD_CACHE.clear()
+        return True
+    except Exception as e:
+        logger.error(f"Error in set_user_role_and_class_supabase: {e}")
+        return False
+
+
+def verify_user_by_phone_hash_supabase(
+    user_id: int,
+    phone_hash: str,
+    *,
+    telegram_nick: Optional[str] = None,
+    full_name: Optional[str] = None,
+    bind_only: bool = False,
+) -> Dict[str, Any]:
+    client = get_supabase_client()
+    if not client or not user_id or not phone_hash:
+        return {"status": "error", "detail": "Database unavailable"}
+
+    uid = int(user_id)
+    clean_nick = (telegram_nick or "").strip()[:64] or None
+    if clean_nick and clean_nick.lower() in ("@ученик_10а", "@ник"):
+        clean_nick = None
+    clean_name = (full_name or "").strip()[:120] or None
+    if clean_name == "Ученик":
+        clean_name = None
+
+    try:
+        existing_user = get_user(uid)
+        already_verified = bool(existing_user and existing_user.get("is_verified"))
+
+        # 1. Проверяем, не привязан ли телефон уже к другому Telegram-аккаунту
+        try:
+            ph_chk = client.table("users").select("id").eq("phone_hash", phone_hash).limit(1).execute()
+            if ph_chk.data and int(ph_chk.data[0]["id"]) != uid:
+                return {"status": "already_claimed", "detail": "Этот номер уже привязан к другому аккаунту"}
+        except Exception as e:
+            if _is_missing_schema_error(e):
+                return {"status": "error", "detail": "Миграция phone_hash ещё не выполнена"}
+            raise
+
+        # 2. Ищем хэш телефона в school_roster
+        roster_row = None
+        try:
+            r_res = client.table("school_roster").select("*").eq("phone_hash", phone_hash).limit(1).execute()
+            if r_res.data:
+                roster_row = r_res.data[0]
+        except Exception as e:
+            if _is_missing_schema_error(e):
+                return {"status": "error", "detail": "Таблица school_roster ещё не создана"}
+            raise
+
+        now_iso = _epoch_to_iso()
+
+        if roster_row:
+            claimed_by = roster_row.get("claimed_by_telegram_id")
+            if bool(roster_row.get("is_claimed")) and claimed_by is not None and int(claimed_by) != uid:
+                return {"status": "already_claimed", "detail": "Этот номер уже использован другим учеником"}
+
+            roster_cls = normalize_class_name(roster_row.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            roster_name = (roster_row.get("full_name") or "").strip() or None
+            final_name = clean_name or (existing_user.get("full_name") if existing_user else None) or roster_name
+
+            # Гарантируем существование строки users до обновления FK
+            if not existing_user:
+                eff_role = resolve_effective_role(user_id=uid, telegram_nick=clean_nick)
+                new_u: Dict[str, Any] = {
+                    "id": uid,
+                    "role": eff_role,
+                    "class_name": roster_cls,
+                    "is_verified": True,
+                    "phone_hash": phone_hash,
+                    "verified_at": now_iso,
+                    "updated_at": now_iso,
+                }
+                if clean_nick:
+                    new_u["telegram_nick"] = clean_nick
+                if final_name:
+                    new_u["full_name"] = final_name
+                client.table("users").upsert(new_u, on_conflict="id").execute()
+                eff_cls = roster_cls
+                result_status = "verified"
+            else:
+                eff_cls = (
+                    normalize_class_name(existing_user.get("class_name"), default=DEFAULT_CLASS_NAME)
+                    if already_verified
+                    else roster_cls
+                )
+                upd_u: Dict[str, Any] = {
+                    "phone_hash": phone_hash,
+                    "is_verified": True,
+                    "class_name": eff_cls,
+                    "verified_at": now_iso,
+                    "updated_at": now_iso,
+                }
+                if clean_nick:
+                    upd_u["telegram_nick"] = clean_nick
+                if final_name and not existing_user.get("full_name"):
+                    upd_u["full_name"] = final_name
+                client.table("users").update(upd_u).eq("id", uid).execute()
+                result_status = "bound" if already_verified else "verified"
+
+            client.table("school_roster").update({
+                "is_claimed": True,
+                "claimed_by_telegram_id": uid,
+                "claimed_at": now_iso,
+                "updated_at": now_iso,
+            }).eq("id", roster_row["id"]).execute()
+
+            try:
+                client.table("access_requests").update({
+                    "status": "approved",
+                    "reviewed_at": now_iso,
+                }).eq("telegram_id", uid).eq("status", "pending").execute()
+            except Exception:
+                pass
+
+            invalidate_user_cache(uid)
+            invalidate_feed_cache()
+            _LEADERBOARD_CACHE.clear()
+            return {
+                "status": result_status,
+                "class_name": eff_cls,
+                "full_name": final_name or "",
+            }
+
+        # Не найден в school_roster
+        if already_verified and existing_user:
+            upd_u = {
+                "phone_hash": phone_hash,
+                "verified_at": now_iso,
+                "updated_at": now_iso,
+            }
+            if clean_nick:
+                upd_u["telegram_nick"] = clean_nick
+            client.table("users").update(upd_u).eq("id", uid).execute()
+            invalidate_user_cache(uid)
+            return {
+                "status": "bound",
+                "class_name": normalize_class_name(existing_user.get("class_name"), default=DEFAULT_CLASS_NAME),
+                "full_name": existing_user.get("full_name") or clean_name or "",
+            }
+
+        # Новый неверифицированный пользователь: создаём неактивную запись для возможной fallback-заявки
+        if not existing_user:
+            upsert_user(uid, telegram_nick=clean_nick, full_name=clean_name, is_verified=False)
+        return {"status": "not_found"}
+    except Exception as e:
+        logger.error(f"Error in verify_user_by_phone_hash_supabase: {e}")
+        return {"status": "error", "detail": "Ошибка проверки номера телефона"}
+
+
+def create_access_request_supabase(
+    telegram_id: int,
+    full_name: str,
+    requested_class: str,
+    telegram_nick: Optional[str] = None,
+) -> Dict[str, Any]:
+    client = get_supabase_client()
+    if not client or not telegram_id:
+        return {"created": False, "detail": "Database unavailable"}
+
+    uid = int(telegram_id)
+    cls_norm = normalize_class_name(requested_class)
+    clean_name = (full_name or "").strip()[:120]
+    clean_nick = (telegram_nick or "").strip()[:64] or None
+    if not cls_norm or not clean_name:
+        return {"created": False, "detail": "Укажите ФИО и класс"}
+
+    try:
+        # Гарантируем строку в users (FK для access_requests), НЕ выставляя is_verified=True
+        existing = get_user(uid)
+        if not existing:
+            upsert_user(uid, telegram_nick=clean_nick, full_name=clean_name, class_name=cls_norm, is_verified=False)
+
+        pending_res = (
+            client.table("access_requests")
+            .select("*")
+            .eq("telegram_id", uid)
+            .eq("status", "pending")
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        if pending_res.data:
+            req_row = pending_res.data[0]
+            upd = client.table("access_requests").update({
+                "full_name": clean_name,
+                "requested_class": cls_norm,
+                "telegram_nick": clean_nick or req_row.get("telegram_nick"),
+            }).eq("id", req_row["id"]).execute()
+            saved = upd.data[0] if upd.data else {**req_row, "full_name": clean_name, "requested_class": cls_norm}
+            return {"created": True, "updated": True, "request": saved}
+
+        ins = client.table("access_requests").insert({
+            "telegram_id": uid,
+            "telegram_nick": clean_nick,
+            "full_name": clean_name,
+            "requested_class": cls_norm,
+            "status": "pending",
+        }).execute()
+        saved = ins.data[0] if ins.data else {
+            "id": 0,
+            "telegram_id": uid,
+            "telegram_nick": clean_nick,
+            "full_name": clean_name,
+            "requested_class": cls_norm,
+            "status": "pending",
+        }
+        return {"created": True, "updated": False, "request": saved}
+    except Exception as e:
+        logger.error(f"Error in create_access_request_supabase: {e}")
+        return {"created": False, "detail": "Не удалось сохранить заявку"}
+
+
+def get_pending_access_request_supabase(telegram_id: int) -> Optional[Dict[str, Any]]:
+    client = get_supabase_client()
+    if not client or not telegram_id:
+        return None
+    try:
+        res = (
+            client.table("access_requests")
+            .select("*")
+            .eq("telegram_id", int(telegram_id))
+            .eq("status", "pending")
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        return res.data[0] if res.data else None
+    except Exception as e:
+        if not _is_missing_schema_error(e):
+            logger.warning(f"get_pending_access_request note: {e}")
+        return None
+
+
+def get_access_request_by_id_supabase(request_id: int) -> Optional[Dict[str, Any]]:
+    client = get_supabase_client()
+    if not client or not request_id:
+        return None
+    try:
+        res = client.table("access_requests").select("*").eq("id", int(request_id)).limit(1).execute()
+        return res.data[0] if res.data else None
+    except Exception as e:
+        if not _is_missing_schema_error(e):
+            logger.warning(f"get_access_request_by_id note: {e}")
+        return None
+
+
+def resolve_access_request_supabase(request_id: int, approve: bool, reviewer_id: int) -> Optional[Dict[str, Any]]:
+    client = get_supabase_client()
+    if not client or not request_id:
+        return None
+    now_iso = _epoch_to_iso()
+    new_status = "approved" if approve else "rejected"
+    try:
+        res = (
+            client.table("access_requests")
+            .update({
+                "status": new_status,
+                "reviewed_by": int(reviewer_id) if reviewer_id else None,
+                "reviewed_at": now_iso,
+            })
+            .eq("id", int(request_id))
+            .eq("status", "pending")
+            .execute()
+        )
+        if not res.data:
+            return None
+        row = res.data[0]
+        uid = int(row["telegram_id"])
+        cls_norm = normalize_class_name(row.get("requested_class"), default=DEFAULT_CLASS_NAME)
+        if approve:
+            client.table("users").update({
+                "is_verified": True,
+                "class_name": cls_norm,
+                "full_name": row.get("full_name") or None,
+                "verified_at": now_iso,
+                "updated_at": now_iso,
+            }).eq("id", uid).execute()
+            invalidate_user_cache(uid)
+            invalidate_feed_cache()
+            _LEADERBOARD_CACHE.clear()
+        return row
+    except Exception as e:
+        logger.error(f"Error in resolve_access_request_supabase: {e}")
+        return None
+
+
+def create_auth_token_supabase(
+    user_id: int,
+    token_type: str = "one_time",
+    ttl_seconds: int = 600,
+    raw_token_override: Optional[str] = None,
+) -> Optional[str]:
+    client = get_supabase_client()
+    if not client or not user_id:
+        return None
+    raw_token = raw_token_override if raw_token_override is not None else generate_opaque_token(32)
+    t_hash = hash_auth_token(raw_token)
+    if not t_hash:
+        return None
+    now_ts = time.time()
+    exp_iso = _epoch_to_iso(now_ts + max(60, int(ttl_seconds)))
+    try:
+        client.table("auth_tokens").insert({
+            "token_hash": t_hash,
+            "user_id": int(user_id),
+            "token_type": token_type,
+            "expires_at": exp_iso,
+            "created_at": _epoch_to_iso(now_ts),
+        }).execute()
+        return raw_token
+    except Exception as e:
+        logger.error(f"Error in create_auth_token_supabase: {e}")
+        return None
+
+
+def create_short_login_code_supabase(user_id: int, ttl_seconds: int = 600) -> Optional[str]:
+    for _ in range(3):
+        display_code = generate_short_login_code(8)
+        norm = normalize_login_code(display_code)
+        if not norm:
+            continue
+        ok = create_auth_token_supabase(
+            user_id,
+            token_type="one_time",
+            ttl_seconds=ttl_seconds,
+            raw_token_override=f"CODE:{norm}",
+        )
+        if ok:
+            return display_code
+    return None
+
+
+def consume_short_login_code_supabase(raw_code: str) -> Optional[int]:
+    norm = normalize_login_code(raw_code)
+    if not norm:
+        return None
+    return consume_one_time_auth_token_supabase(f"CODE:{norm}")
+
+
+def consume_one_time_auth_token_supabase(raw_token: str) -> Optional[int]:
+    client = get_supabase_client()
+    t_hash = hash_auth_token(raw_token)
+    if not client or not t_hash:
+        return None
+    now_iso = _epoch_to_iso()
+    try:
+        res = (
+            client.table("auth_tokens")
+            .update({"used_at": now_iso})
+            .eq("token_hash", t_hash)
+            .eq("token_type", "one_time")
+            .is_("used_at", "null")
+            .gt("expires_at", now_iso)
+            .execute()
+        )
+        if res.data and len(res.data) > 0:
+            return int(res.data[0]["user_id"])
+        return None
+    except Exception as e:
+        logger.error(f"Error in consume_one_time_auth_token_supabase: {e}")
+        return None
+
+
+def get_user_by_session_token_supabase(raw_token: str) -> Optional[int]:
+    client = get_supabase_client()
+    t_hash = hash_auth_token(raw_token)
+    if not client or not t_hash:
+        return None
+    now_iso = _epoch_to_iso()
+    try:
+        res = (
+            client.table("auth_tokens")
+            .select("user_id")
+            .eq("token_hash", t_hash)
+            .eq("token_type", "session")
+            .is_("used_at", "null")
+            .gt("expires_at", now_iso)
+            .limit(1)
+            .execute()
+        )
+        if res.data and len(res.data) > 0:
+            return int(res.data[0]["user_id"])
+        return None
+    except Exception as e:
+        if not _is_missing_schema_error(e):
+            logger.warning(f"get_user_by_session_token note: {e}")
+        return None
+
+
+def extend_auth_session_supabase(raw_token: str, ttl_seconds: int = 180 * 86400) -> bool:
+    client = get_supabase_client()
+    t_hash = hash_auth_token(raw_token)
+    if not client or not t_hash:
+        return False
+    now_ts = time.time()
+    exp_iso = _epoch_to_iso(now_ts + max(3600, int(ttl_seconds)))
+    try:
+        client.table("auth_tokens").update({"expires_at": exp_iso}).eq("token_hash", t_hash).eq("token_type", "session").is_("used_at", "null").gt("expires_at", _epoch_to_iso(now_ts)).execute()
+        return True
+    except Exception as e:
+        if not _is_missing_schema_error(e):
+            logger.warning(f"extend_auth_session note: {e}")
+        return False
+
+
+def revoke_auth_token_supabase(raw_token: str) -> bool:
+    client = get_supabase_client()
+    t_hash = hash_auth_token(raw_token)
+    if not client or not t_hash:
+        return False
+    try:
+        client.table("auth_tokens").update({"used_at": _epoch_to_iso()}).eq("token_hash", t_hash).execute()
+        return True
+    except Exception as e:
+        logger.warning(f"revoke_auth_token note: {e}")
+        return False
+
 

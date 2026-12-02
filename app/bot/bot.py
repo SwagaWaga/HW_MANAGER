@@ -9,10 +9,11 @@ from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
 from typing import Optional, List, Dict, Any, Tuple, Callable, Awaitable
 from dotenv import load_dotenv
-from aiogram import Bot, Dispatcher, BaseMiddleware
+from aiogram import Bot, Dispatcher, BaseMiddleware, F
 from aiogram.filters import CommandStart, Command, CommandObject, ChatMemberUpdatedFilter, JOIN_TRANSITION, LEAVE_TRANSITION
 from aiogram.types import (
     Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo,
+    ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove,
     ChatMemberUpdated, FSInputFile, InputMediaPhoto, TelegramObject,
     BotCommandScopeDefault, BotCommandScopeAllPrivateChats,
     BotCommandScopeAllGroupChats, BotCommandScopeAllChatAdministrators
@@ -22,6 +23,7 @@ try:
         init_db,
         upsert_user,
         get_user,
+        get_task_by_id,
         get_pending_tasks,
         add_task,
         mark_task_done,
@@ -46,13 +48,36 @@ try:
         get_upcoming_tasks_for_subject,
         touch_user_presence,
         record_analytics_events_batch,
+        verify_user_by_phone_hash,
+        get_available_classes,
+        get_class_moderators,
+        set_user_role_and_class,
+        create_access_request,
+        get_pending_access_request,
+        get_access_request_by_id,
+        resolve_access_request,
+        create_auth_token,
+        create_short_login_code,
     )
-    from app.database.admin_config import is_admin_identity, is_excluded_analytics_identity
+    from app.database.admin_config import (
+        is_admin_identity,
+        is_excluded_analytics_identity,
+        get_admin_ids,
+        is_staff_for_class,
+        normalize_nick,
+    )
+    from app.database.roster_utils import (
+        DEFAULT_CLASS_NAME,
+        normalize_class_name,
+        hash_phone,
+        is_phone_hash_configured,
+    )
 except ImportError:
     from db import (
         init_db,
         upsert_user,
         get_user,
+        get_task_by_id,
         get_pending_tasks,
         add_task,
         mark_task_done,
@@ -77,8 +102,30 @@ except ImportError:
         get_upcoming_tasks_for_subject,
         touch_user_presence,
         record_analytics_events_batch,
+        verify_user_by_phone_hash,
+        get_available_classes,
+        get_class_moderators,
+        set_user_role_and_class,
+        create_access_request,
+        get_pending_access_request,
+        get_access_request_by_id,
+        resolve_access_request,
+        create_auth_token,
+        create_short_login_code,
     )
-    from admin_config import is_admin_identity, is_excluded_analytics_identity
+    from admin_config import (
+        is_admin_identity,
+        is_excluded_analytics_identity,
+        get_admin_ids,
+        is_staff_for_class,
+        normalize_nick,
+    )
+    from roster_utils import (
+        DEFAULT_CLASS_NAME,
+        normalize_class_name,
+        hash_phone,
+        is_phone_hash_configured,
+    )
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 logging.basicConfig(level=logging.INFO)
@@ -458,7 +505,7 @@ async def sync_bot_profile():
     # 2. Short description (replaces grey 'bot' subtitle under bot name in chat list)
     try:
         await bot.set_my_short_description(
-            "🎒 ДЗ Портал 10-А • Расписание, домашка и конспекты"
+            "🎒 ДЗ Портал школы • Расписание, домашка и конспекты"
         )
         logger.info("✅ Bot short description updated.")
     except Exception as e:
@@ -467,13 +514,13 @@ async def sync_bot_profile():
     # 3. Full description (displayed on empty chat screen before clicking Start)
     try:
         await bot.set_my_description(
-            "🎒 Официальный бот и WebApp портал 10-А класса.\n\n"
-            "✨ Актуальное расписание уроков и звонков\n"
+            "🎒 Официальный бот и WebApp ДЗ Портал школы.\n\n"
+            "✨ Доступ строго по классам после быстрой верификации\n"
             "📚 Домашние задания и дедлайны по дням\n"
-            "📸 Фотографии конспектов, учебников и доски\n"
-            "🏆 Таблица лидеров и самых активных редакторов\n"
+            "📸 Фотографии конспектов, учебников и файлов\n"
+            "🏆 Таблица лидеров своего класса\n"
             "⚙️ Авто-напоминания раз в день в 18:00\n\n"
-            "Нажмите «Запустить» или синюю кнопку в чате, чтобы открыть приложение!"
+            "Нажмите «Запустить» и подтвердите свой класс!"
         )
         logger.info("✅ Bot full description updated.")
     except Exception as e:
@@ -482,7 +529,8 @@ async def sync_bot_profile():
     # 4. Commands menu (для личных и групповых чатов, включая админов групп и default scope)
     try:
         private_commands = [
-            BotCommand(command="start", description="🚀 Открыть ДЗ Портал 10-А"),
+            BotCommand(command="start", description="🚀 Открыть ДЗ Портал"),
+            BotCommand(command="web", description="🌐 Войти в браузере / PWA"),
             BotCommand(command="dz", description="📚 Д/З на завтра (или /dz алгебра)"),
             BotCommand(command="today", description="📅 Уроки и задания на сегодня"),
             BotCommand(command="week", description="🗓️ Все задания на неделю"),
@@ -1173,12 +1221,14 @@ async def send_single_task_card(
 async def send_subject_homework(
     message: Message,
     subject_query: str,
-    target_date_str: Optional[str] = None
+    target_date_str: Optional[str] = None,
+    class_name: str = DEFAULT_CLASS_NAME,
 ):
     """
     Находит и отправляет ВСЕ домашние задания по предмету (или семье предметов)
-    каждое ОТДЕЛЬНО с фотографиями страниц.
+    каждое ОТДЕЛЬНО с фотографиями страниц строго в рамках class_name.
     """
+    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
     now_local = datetime.now(TARGET_TZ)
     today = now_local.date()
     today_str = today.isoformat()
@@ -1188,21 +1238,21 @@ async def send_subject_homework(
     if not target_date_str:
         target_date_str = tomorrow_str
 
-    matched_subject = find_subject_in_text(subject_query) or subject_query.strip()
+    matched_subject = find_subject_in_text(subject_query, class_name=norm_cls) or subject_query.strip()
     subject_family = get_subject_family(matched_subject)
 
     # 1. Поиск заданий на целевую дату (с учетом родственных предметов, например Алгебра + Математика)
-    tasks = get_class_tasks_for_date(target_date_str, class_name="10-А", subject=subject_family)
+    tasks = get_class_tasks_for_date(target_date_str, class_name=norm_cls, subject=subject_family)
 
     # 2. Если на целевую дату нет — ищем ближайшие будущие задания по предмету/семье
     if not tasks:
-        upcoming = get_upcoming_tasks_for_subject(subject_family, start_date_str=today_str, class_name="10-А", limit=5)
+        upcoming = get_upcoming_tasks_for_subject(subject_family, start_date_str=today_str, class_name=norm_cls, limit=5)
         if upcoming:
             tasks = upcoming
 
     # 3. Если всё равно не найдено — ищем любые последние задания по предмету
     if not tasks:
-        upcoming_all = get_upcoming_tasks_for_subject(subject_family, start_date_str="2026-01-01", class_name="10-А", limit=5)
+        upcoming_all = get_upcoming_tasks_for_subject(subject_family, start_date_str="2026-01-01", class_name=norm_cls, limit=5)
         if upcoming_all:
             tasks = upcoming_all
 
@@ -1396,11 +1446,20 @@ def get_local_today() -> date:
     """Returns today's date in target timezone (Asia/Tashkent)."""
     return datetime.now(TARGET_TZ).date()
 
-def build_reminder_notification(user_id: int, hour: Optional[int] = None) -> tuple[str, bool]:
+def build_reminder_notification(
+    user_id: int,
+    hour: Optional[int] = None,
+    class_name: Optional[str] = None,
+) -> tuple[str, bool]:
     """
     Builds contextual homework notification text for the user depending on the hour (08:00, 16:00, 18:00).
     Returns (formatted_html_text, has_tasks).
     """
+    if not class_name:
+        u = get_user(user_id)
+        class_name = normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default=DEFAULT_CLASS_NAME)
+    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+
     now_local = datetime.now(TARGET_TZ)
     target_hour = hour if hour is not None else now_local.hour
 
@@ -1411,7 +1470,7 @@ def build_reminder_notification(user_id: int, hour: Optional[int] = None) -> tup
     tomorrow_str = tomorrow.isoformat()
     in_2_days_str = in_2_days.isoformat()
 
-    pending = get_pending_tasks(user_id)
+    pending = get_pending_tasks(user_id, class_name=norm_cls)
     today_tasks = [t for t in pending if str(t.get('due_date')) == today_str]
     tomorrow_tasks = [t for t in pending if str(t.get('due_date')) == tomorrow_str]
     in_2_days_tasks = [t for t in pending if str(t.get('due_date')) == in_2_days_str]
@@ -1593,10 +1652,10 @@ async def send_scheduled_reminder(target_hour: Optional[int] = None):
     current_hour = target_hour if target_hour is not None else now_local.hour
     logger.info(f"⏰ Running scheduled reminder for hour={current_hour} (local time: {now_local.strftime('%Y-%m-%d %H:%M:%S %Z')})...")
 
-    users = get_all_users()
+    users = get_all_users(class_name=None, verified_only=True)
     if not users:
-        # Fallback to configured user ID
-        users = [{"id": 5783100321}]
+        # Fallback to configured admin ID
+        users = [{"id": aid, "class_name": DEFAULT_CLASS_NAME} for aid in get_admin_ids()]
 
     sent_count = 0
     skipped_count = 0
@@ -1604,6 +1663,7 @@ async def send_scheduled_reminder(target_hour: Optional[int] = None):
         uid = u.get("id")
         if not uid:
             continue
+        u_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
         try:
             # Check personal notification preferences
             prefs = get_notification_prefs(uid)
@@ -1613,7 +1673,7 @@ async def send_scheduled_reminder(target_hour: Optional[int] = None):
                 logger.info(f"⏭ Skipping user {uid}: {pref_key} is disabled")
                 continue
 
-            text, has_tasks = build_reminder_notification(uid, hour=current_hour)
+            text, has_tasks = build_reminder_notification(uid, hour=current_hour, class_name=u_cls)
             if has_tasks:
                 await bot.send_message(
                     chat_id=uid,
@@ -1649,9 +1709,9 @@ async def check_and_send_minutely_reminders():
     cur_hour = now_local.hour
     cur_min = now_local.minute
 
-    users = get_all_users()
+    users = get_all_users(class_name=None, verified_only=True)
     if not users:
-        users = [{"id": 5783100321}]
+        users = [{"id": aid, "class_name": DEFAULT_CLASS_NAME} for aid in get_admin_ids()]
 
     sent_users = set()
 
@@ -1659,6 +1719,7 @@ async def check_and_send_minutely_reminders():
         uid = u.get("id")
         if not uid or uid in sent_users:
             continue
+        u_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
         try:
             prefs = get_notification_prefs(uid)
             should_send = False
@@ -1676,7 +1737,7 @@ async def check_and_send_minutely_reminders():
                     should_send = True
 
             if should_send:
-                text, has_tasks = build_reminder_notification(uid, hour=cur_hour)
+                text, has_tasks = build_reminder_notification(uid, hour=cur_hour, class_name=u_cls)
                 if has_tasks:
                     await bot.send_message(
                         chat_id=uid,
@@ -1699,12 +1760,22 @@ async def check_and_send_minutely_reminders():
     except Exception as g_err:
         logger.warning(f"Error checking group reminders at {cur_time_str}: {g_err}")
 
-def build_weekly_notification(user_id: int, start_date: Optional[date] = None, end_date: Optional[date] = None) -> tuple[str, bool]:
+def build_weekly_notification(
+    user_id: int,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    class_name: Optional[str] = None,
+) -> tuple[str, bool]:
     """
     Builds a weekly summary of all upcoming homework assignments
     grouped by day of the week for the upcoming school week.
     Returns (formatted_html_text, has_tasks).
     """
+    if not class_name:
+        u = get_user(user_id)
+        class_name = normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default=DEFAULT_CLASS_NAME)
+    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+
     now_local = datetime.now(TARGET_TZ)
     today = now_local.date()
 
@@ -1724,7 +1795,7 @@ def build_weekly_notification(user_id: int, start_date: Optional[date] = None, e
     start_str = start_date.isoformat()
     end_str = end_date.isoformat()
 
-    pending = get_pending_tasks(user_id)
+    pending = get_pending_tasks(user_id, class_name=norm_cls)
     week_tasks = [t for t in pending if start_str <= str(t.get('due_date', '')) <= end_str]
 
     start_lbl = f"{start_date.day} {RU_MONTHS[start_date.month]}"
@@ -1732,7 +1803,7 @@ def build_weekly_notification(user_id: int, start_date: Optional[date] = None, e
 
     if not week_tasks:
         text = (
-            f"🗓️ <b>ДЗ на неделю ({start_lbl} — {end_lbl})</b>\n\n"
+            f"🗓️ <b>ДЗ на неделю · {html.escape(norm_cls)} ({start_lbl} — {end_lbl})</b>\n\n"
             f"🎉 <b>На предстоящую неделю нет невыполненных заданий!</b>\n"
             f"Все уроки готовы или ещё не записаны в расписание. Отличного отдыха! ✨"
         )
@@ -1745,7 +1816,7 @@ def build_weekly_notification(user_id: int, start_date: Optional[date] = None, e
 
     sorted_dates = sorted(by_date.keys())
     lines = [
-        f"🗓️ <b>ПЛАН Д/З НА ПРЕДСТОЯЩУЮ НЕДЕЛЮ (10-А класс)</b>",
+        f"🗓️ <b>ПЛАН Д/З НА ПРЕДСТОЯЩУЮ НЕДЕЛЮ ({html.escape(norm_cls)} класс)</b>",
         f"📅 <i>Период: {start_lbl} — {end_lbl}</i>\n"
     ]
 
@@ -1783,9 +1854,9 @@ async def send_weekly_reminder():
     now_local = datetime.now(TARGET_TZ)
     logger.info(f"📅 Running weekly reminder for upcoming week (local time: {now_local.strftime('%Y-%m-%d %H:%M:%S %Z')})...")
 
-    users = get_all_users()
+    users = get_all_users(class_name=None, verified_only=True)
     if not users:
-        users = [{"id": 5783100321}]
+        users = [{"id": aid, "class_name": DEFAULT_CLASS_NAME} for aid in get_admin_ids()]
 
     sent_count = 0
     skipped_count = 0
@@ -1793,6 +1864,7 @@ async def send_weekly_reminder():
         uid = u.get("id")
         if not uid:
             continue
+        u_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
         try:
             prefs = get_notification_prefs(uid)
             if not prefs.get("notify_weekly", True):
@@ -1800,7 +1872,7 @@ async def send_weekly_reminder():
                 logger.info(f"⏭ Skipping user {uid}: notify_weekly is disabled")
                 continue
 
-            text, has_tasks = build_weekly_notification(uid)
+            text, has_tasks = build_weekly_notification(uid, class_name=u_cls)
             if has_tasks:
                 await bot.send_message(
                     chat_id=uid,
@@ -1912,8 +1984,211 @@ def build_settings_keyboard(prefs) -> InlineKeyboardMarkup:
 
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
+_AWAITING_ACCESS_NAME: Dict[int, Dict[str, Any]] = {}
+
+
+def _prune_awaiting_access() -> None:
+    now = time.time()
+    for uid in [k for k, v in _AWAITING_ACCESS_NAME.items() if (now - float(v.get("ts") or 0)) > 1800]:
+        _AWAITING_ACCESS_NAME.pop(uid, None)
+    if len(_AWAITING_ACCESS_NAME) > 500:
+        _AWAITING_ACCESS_NAME.clear()
+
+
+def _build_verification_reply_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text="📱 Подтвердить номер телефона", request_contact=True)]],
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+
+
+def _build_verification_inline_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[
+            InlineKeyboardButton(text="📝 Номера нет в списке? Подать заявку", callback_data="auth_no_phone")
+        ]]
+    )
+
+
+def _build_class_picker_keyboard(classes: List[str]) -> InlineKeyboardMarkup:
+    rows = []
+    cur_row = []
+    for cls in classes[:30]:
+        cb_data = f"auth_pick_cls:{cls}"
+        if len(cb_data.encode("utf-8")) > 64:
+            continue
+        cur_row.append(InlineKeyboardButton(text=cls, callback_data=cb_data))
+        if len(cur_row) == 3:
+            rows.append(cur_row)
+            cur_row = []
+    if cur_row:
+        rows.append(cur_row)
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _get_verified_user_and_class(from_user) -> Tuple[bool, Optional[Dict[str, Any]], str, bool]:
+    """
+    Строгий порядок проверки:
+    1) Админы из ADMIN_IDS / ADMIN_NICKS
+    2) Пользователь в БД с is_verified = True (даже если phone_hash IS NULL для 10-А)
+    3) Неверифицированный -> (False, u, "", False)
+    """
+    if not from_user or not getattr(from_user, "id", None):
+        return False, None, "", False
+    uid = int(from_user.id)
+    uname = getattr(from_user, "username", None)
+    u = get_user(uid)
+    if is_admin_identity(user_id=uid, telegram_nick=uname, role=u.get("role") if isinstance(u, dict) else None):
+        if not u:
+            nick = f"@{uname}" if uname else None
+            fname = f"{getattr(from_user, 'first_name', '') or ''} {getattr(from_user, 'last_name', '') or ''}".strip() or None
+            upsert_user(uid, telegram_nick=nick, full_name=fname, role="admin", class_name=DEFAULT_CLASS_NAME, is_verified=True)
+            u = get_user(uid)
+        eff_cls = normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        return True, u, eff_cls, True
+
+    if isinstance(u, dict) and bool(u.get("is_verified")):
+        eff_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        return True, u, eff_cls, False
+
+    return False, u, "", False
+
+
+def _resolve_target_class(event_obj) -> Tuple[bool, str, bool]:
+    """Возвращает (allowed, class_name, is_group) для Message или CallbackQuery."""
+    chat = event_obj.chat if isinstance(event_obj, Message) else (event_obj.message.chat if getattr(event_obj, "message", None) else None)
+    is_group = bool(chat and chat.type in ("group", "supergroup", "channel"))
+    if is_group:
+        grp = get_group_chat(chat.id)
+        cls = normalize_class_name(grp.get("class_name") if isinstance(grp, dict) else None, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        return True, cls, True
+    ok, _, cls, _ = _get_verified_user_and_class(event_obj.from_user)
+    return ok, cls, False
+
+
+def _build_verified_portal_markup(user_class: str, include_web_btn: bool = True) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(text=f"🚀 Открыть ДЗ Портал ({user_class})", web_app=WebAppInfo(url=WEB_APP_LAUNCH_URL))],
+        [
+            InlineKeyboardButton(text="🏆 Таблица лидеров", callback_data="open_leaderboard"),
+            InlineKeyboardButton(text="⚙️ Уведомления", callback_data="open_settings"),
+        ],
+    ]
+    if include_web_btn:
+        rows.append([InlineKeyboardButton(text="🌐 Войти в браузере / PWA", callback_data="auth_web_login")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _send_verification_gate(message: Message, extra_note: str = "") -> None:
+    if not message.from_user:
+        return
+    uid = message.from_user.id
+    user_name = html.escape(message.from_user.first_name or "ученик")
+    pending = get_pending_access_request(uid)
+    note_block = f"{extra_note}\n\n" if extra_note else ""
+
+    if pending:
+        req_cls = html.escape(str(pending.get("requested_class") or ""))
+        req_name = html.escape(str(pending.get("full_name") or ""))
+        await safe_reply(
+            message,
+            f"⏳ <b>{user_name}</b>, ваша заявка в класс <b>{req_cls}</b> ({req_name}) уже отправлена на проверку!\n\n"
+            f"Как только староста или администратор одобрит её, я сразу пришлю уведомление.\n\n"
+            f"💡 <i>Если у вас есть сим-карта из базы школы — вы можете моментально войти по кнопке внизу «📱 Подтвердить номер телефона».</i>",
+            reply_markup=_build_verification_reply_keyboard(),
+        )
+        return
+
+    await safe_reply(
+        message,
+        f"👋 Привет, <b>{user_name}</b>!\n\n"
+        f"{note_block}"
+        f"🎒 Это школьный <b>ДЗ Портал</b>. Чтобы открыть задания именно вашего класса, подтвердите номер телефона — система автоматически найдёт вас в списке школы.\n\n"
+        f"🔒 <i>Номер не сохраняется и не записывается в логи — проверяется только криптографический хэш.</i>\n\n"
+        f"Нажмите кнопку <b>«📱 Подтвердить номер телефона»</b> внизу 👇",
+        reply_markup=_build_verification_reply_keyboard(),
+    )
+    await message.answer(
+        "Если вашего номера нет в базе школы (например, там номер родителей или другая SIM):",
+        reply_markup=_build_verification_inline_keyboard(),
+    )
+
+
+async def _ensure_private_verified(message: Message) -> Tuple[bool, str, bool]:
+    """Проверяет доступ в личном чате или группе и при отказе выводит экран верификации."""
+    ok, cls, is_group = _resolve_target_class(message)
+    if ok:
+        return True, cls, is_group
+    await _send_verification_gate(message)
+    return False, "", False
+
+
+async def _send_web_login_link(target_message: Message, user_id: int) -> None:
+    ok, _, user_class, _ = _get_verified_user_and_class(target_message.from_user if target_message.from_user and target_message.from_user.id == user_id else type("_U", (), {"id": user_id, "username": None})())
+    if not ok:
+        await safe_reply(target_message, "⛔ Сначала подтвердите свой класс через /start.")
+        return
+    tok = create_auth_token(user_id, token_type="one_time", ttl_seconds=600)
+    short_code = create_short_login_code(user_id, ttl_seconds=600)
+    if not tok and not short_code:
+        await safe_reply(target_message, "❌ Не удалось сгенерировать данные входа. Попробуйте через минуту.")
+        return
+    login_url = f"{WEB_APP_URL}/auth?token={tok}" if tok else WEB_APP_URL
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🌐 Открыть в браузере", url=login_url)]]) if tok else None
+    code_block = (
+        f"\n\n📱 <b>Код для PWA / iPhone</b> <i>(если открываете иконку с экрана Домой)</i>:\n"
+        f"<code>{html.escape(short_code)}</code> <i>(нажмите, чтобы скопировать)</i>"
+    ) if short_code else ""
+    await safe_reply(
+        target_message,
+        f"🔑 <b>Одноразовый вход в браузер / PWA ({html.escape(user_class)})</b>{code_block}\n\n"
+        f"• Действует <b>10 минут</b> и срабатывает <b>1 раз</b>.\n"
+        f"• После входа устройство запоминается на <b>180 дней</b> с автопродлением.\n\n"
+        f"⚠️ <i>Никому не пересылайте код и ссылку!</i>",
+        reply_markup=kb,
+    )
+
+
+async def _dispatch_access_request_notifications(req_row: Dict[str, Any]) -> None:
+    if not bot or not req_row:
+        return
+    req_id = int(req_row.get("id") or 0)
+    uid = int(req_row.get("telegram_id") or 0)
+    req_cls = normalize_class_name(req_row.get("requested_class"), default=DEFAULT_CLASS_NAME)
+    f_name = html.escape(str(req_row.get("full_name") or f"Ученик #{uid}"))
+    raw_nick = str(req_row.get("telegram_nick") or "").strip().lstrip("@")
+    nick_str = f" (@{html.escape(raw_nick)})" if raw_nick else ""
+
+    mods = get_class_moderators(req_cls)
+    recipients: List[int] = [int(m["id"]) for m in (mods or []) if m.get("id")]
+    if not recipients:
+        recipients = sorted(int(aid) for aid in get_admin_ids() if aid)
+
+    msg_text = (
+        f"🆕 <b>Заявка на доступ в класс {html.escape(req_cls)}</b>\n\n"
+        f"👤 Имя: <b>{f_name}</b>{nick_str}\n"
+        f"🆔 Telegram ID: <code>{uid}</code>\n"
+        f"🏫 Класс: <b>{html.escape(req_cls)}</b>\n\n"
+        f"<i>Проверьте ученика и подтвердите доступ:</i>"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Одобрить", callback_data=f"req_approve:{req_id}"),
+        InlineKeyboardButton(text="❌ Отклонить", callback_data=f"req_reject:{req_id}"),
+    ]])
+    for rid in recipients:
+        try:
+            await bot.send_message(chat_id=rid, text=msg_text, parse_mode="HTML", reply_markup=kb)
+        except Exception as e:
+            logger.warning(f"Failed notifying reviewer {rid} for access request #{req_id}: {e}")
+
+
 @dp.message(Command("settings", "уведомления", "notif"))
 async def handle_settings(message: Message):
+    if message.chat.type == "private":
+        allowed, _, _ = await _ensure_private_verified(message)
+        if not allowed:
+            return
     record_user_activity(message.from_user)
     prefs = get_notification_prefs(message.from_user.id)
     await safe_reply(
@@ -1924,6 +2199,10 @@ async def handle_settings(message: Message):
 
 @dp.message(Command("addtime", "добавить"))
 async def handle_add_time(message: Message, command: CommandObject = None):
+    if message.chat.type == "private":
+        allowed, _, _ = await _ensure_private_verified(message)
+        if not allowed:
+            return
     record_user_activity(message.from_user)
     arg = command.args.strip() if command and command.args else ""
     norm = normalize_time_str(arg)
@@ -1963,6 +2242,10 @@ async def handle_add_time(message: Message, command: CommandObject = None):
 
 @dp.message(Command("deltime", "удалить"))
 async def handle_del_time(message: Message, command: CommandObject = None):
+    if message.chat.type == "private":
+        allowed, _, _ = await _ensure_private_verified(message)
+        if not allowed:
+            return
     record_user_activity(message.from_user)
     arg = command.args.strip() if command and command.args else ""
     norm = normalize_time_str(arg)
@@ -1995,6 +2278,10 @@ async def handle_del_time(message: Message, command: CommandObject = None):
 
 @dp.message(Command("time", "время", "times"))
 async def handle_set_time(message: Message, command: CommandObject = None):
+    if message.chat.type == "private":
+        allowed, _, _ = await _ensure_private_verified(message)
+        if not allowed:
+            return
     record_user_activity(message.from_user)
     arg = command.args.strip() if command and command.args else ""
     if not arg:
@@ -2008,15 +2295,16 @@ async def handle_set_time(message: Message, command: CommandObject = None):
         return
     await handle_add_time(message, command)
 
-def format_leaderboard_text(leaders: List[Dict[str, Any]]) -> str:
+def format_leaderboard_text(leaders: List[Dict[str, Any]], class_name: str = DEFAULT_CLASS_NAME) -> str:
+    cls_lbl = html.escape(normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME)
     if not leaders:
         return (
-            "🏆 <b>Таблица лидеров 10-А класса</b>\n\n"
+            f"🏆 <b>Таблица лидеров {cls_lbl} класса</b>\n\n"
             "Пока нет данных об активности. Добавляйте задания и загружайте фото, чтобы занять 1-е место!"
         )
     medals = {1: "🥇", 2: "🥈", 3: "🥉"}
     lines = [
-        "🏆 <b>Таблица лидеров редакторов 10-А класса</b>\n",
+        f"🏆 <b>Таблица лидеров редакторов ({cls_lbl})</b>\n",
         "<i>Баллы начисляются за вклад в общее дело:</i>",
         "➕ Задание: <b>+5</b> | 📸 Фото/конспект: <b>+3</b> | ✅ Выполнение: <b>+1</b>\n"
     ]
@@ -2035,8 +2323,126 @@ def format_leaderboard_text(leaders: List[Dict[str, Any]]) -> str:
 
 @dp.callback_query()
 async def handle_done_callback(callback: CallbackQuery):
+    data_str = callback.data or ""
+
+    # ── Верификация: резервная заявка и выбор класса ───────
+    if data_str == "auth_no_phone":
+        await callback.answer()
+        classes = get_available_classes()
+        kb = _build_class_picker_keyboard(classes)
+        await callback.message.answer(
+            "🏫 <b>Выберите ваш класс из списка:</b>\n"
+            "<i>После выбора введите имя и фамилию — заявку проверят староста или администратор.</i>",
+            parse_mode="HTML",
+            reply_markup=kb,
+        )
+        return
+
+    if data_str.startswith("auth_pick_cls:"):
+        chosen_cls = normalize_class_name(data_str.split(":", 1)[1])
+        classes = get_available_classes()
+        if not chosen_cls or chosen_cls not in classes:
+            await callback.answer("Некорректный класс", show_alert=True)
+            return
+        _prune_awaiting_access()
+        _AWAITING_ACCESS_NAME[callback.from_user.id] = {"class_name": chosen_cls, "ts": time.time()}
+        await callback.answer()
+        await callback.message.answer(
+            f"✍️ Выбран класс <b>{html.escape(chosen_cls)}</b>.\n\n"
+            f"Отправьте одним сообщением ваши <b>Имя и Фамилию</b> (например: <i>Иван Петров</i>):",
+            parse_mode="HTML",
+        )
+        return
+
+    if data_str == "auth_web_login":
+        await callback.answer()
+        ok, _, _, _ = _get_verified_user_and_class(callback.from_user)
+        if not ok:
+            await callback.message.answer("⛔ Сначала подтвердите свой класс через /start.")
+            return
+        await _send_web_login_link(callback.message, callback.from_user.id)
+        return
+
+    # ── Модерация заявок на доступ (Одобрить / Отклонить) ───
+    if data_str.startswith(("req_approve:", "req_reject:")):
+        action, raw_id = data_str.split(":", 1)
+        if not raw_id.isdigit():
+            await callback.answer("Некорректный ID заявки", show_alert=True)
+            return
+        req_id = int(raw_id)
+        req_row = get_access_request_by_id(req_id)
+        if not req_row:
+            await callback.answer("Заявка не найдена", show_alert=True)
+            return
+
+        reviewer = callback.from_user
+        reviewer_db = get_user(reviewer.id) or {"id": reviewer.id, "telegram_nick": f"@{reviewer.username}" if reviewer.username else None}
+        req_cls = normalize_class_name(req_row.get("requested_class"), default=DEFAULT_CLASS_NAME)
+        is_adm = _is_bot_admin(reviewer)
+        if not is_adm and not is_staff_for_class(reviewer_db, req_cls):
+            await callback.answer("⛔ Одобрять заявки может только админ или староста этого класса.", show_alert=True)
+            return
+
+        if req_row.get("status") != "pending":
+            await callback.answer(f"Заявка уже обработана ({req_row.get('status')})", show_alert=True)
+            return
+
+        approve = (action == "req_approve")
+        resolved = resolve_access_request(req_id, approve=approve, reviewer_id=reviewer.id)
+        if not resolved:
+            await callback.answer("Заявка уже была обработана другим проверяющим", show_alert=True)
+            return
+
+        reviewer_label = html.escape(f"@{reviewer.username}" if reviewer.username else (reviewer.first_name or str(reviewer.id)))
+        stu_uid = int(resolved["telegram_id"])
+        stu_name = html.escape(str(resolved.get("full_name") or f"Ученик #{stu_uid}"))
+        status_line = f"✅ <b>ОДОБРЕНО</b> ({reviewer_label})" if approve else f"❌ <b>ОТКЛОНЕНО</b> ({reviewer_label})"
+        await callback.answer("✅ Одобрено!" if approve else "❌ Отклонено")
+        try:
+            await callback.message.edit_text(
+                f"{status_line}\n\n"
+                f"👤 {stu_name} (<code>{stu_uid}</code>)\n"
+                f"🏫 Класс: <b>{html.escape(req_cls)}</b>",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+
+        if bot:
+            try:
+                if approve:
+                    await bot.send_message(
+                        chat_id=stu_uid,
+                        text=(
+                            f"🎉 <b>Доступ открыт!</b>\n\n"
+                            f"Ваша заявка подтверждена. Вы зачислены в класс <b>{html.escape(req_cls)}</b>.\n\n"
+                            f"Нажмите кнопку ниже, чтобы открыть портал 👇"
+                        ),
+                        parse_mode="HTML",
+                        reply_markup=_build_verified_portal_markup(req_cls, include_web_btn=True),
+                    )
+                else:
+                    await bot.send_message(
+                        chat_id=stu_uid,
+                        text=(
+                            f"❌ <b>Заявка в класс {html.escape(req_cls)} отклонена.</b>\n\n"
+                            f"Если это ошибка — попробуйте подтвердить номер телефона или подайте заявку заново через /start."
+                        ),
+                        parse_mode="HTML",
+                        reply_markup=_build_verification_inline_keyboard(),
+                    )
+            except Exception as dm_err:
+                logger.warning(f"Failed notifying student {stu_uid} after access decision: {dm_err}")
+        return
+
+    # ── Для остальных callback'ов в личном чате требуется верификация ──
+    ok_access, eff_cls, is_grp = _resolve_target_class(callback)
+    if not is_grp and not ok_access:
+        await callback.answer("Сначала подтвердите доступ через /start", show_alert=True)
+        return
+
     # ── Delete a custom notification time ───────────────────
-    if callback.data.startswith("del_time:"):
+    if data_str.startswith("del_time:"):
         time_to_del = callback.data.split(":", 1)[1]
         uid = callback.from_user.id
         prefs = get_notification_prefs(uid)
@@ -2175,10 +2581,10 @@ async def handle_done_callback(callback: CallbackQuery):
         )
         return
 
-    if callback.data == "open_leaderboard":
+    if data_str == "open_leaderboard":
         await callback.answer()
-        leaders = get_leaderboard("10-А")
-        text = format_leaderboard_text(leaders)
+        leaders = get_leaderboard(eff_cls)
+        text = format_leaderboard_text(leaders, class_name=eff_cls)
         await callback.message.answer(
             text,
             parse_mode="HTML",
@@ -2186,44 +2592,291 @@ async def handle_done_callback(callback: CallbackQuery):
         )
         return
 
-    if callback.data.startswith("done:"):
-        task_id = int(callback.data.split(":")[1])
+    if data_str.startswith("done:"):
+        task_id = int(data_str.split(":")[1])
+        t_row = get_task_by_id(task_id)
+        if not t_row or (not _is_bot_admin(callback.from_user) and normalize_class_name(t_row.get("class_name"), DEFAULT_CLASS_NAME) != eff_cls):
+            await callback.answer("⛔ Нет доступа к заданиям другого класса", show_alert=True)
+            return
         mark_task_done(task_id, callback.from_user.id)
         await callback.answer("Задание выполнено! 🎉")
         await callback.message.edit_text(f"Задание #{task_id} выполнено! ✅")
 
+
+@dp.message(F.contact)
+async def handle_contact_verification(message: Message):
+    """Критически защищённый приём контакта Telegram (verify message.contact.user_id == message.from_user.id)."""
+    if message.chat.type != "private":
+        return
+    if not message.contact or not message.from_user:
+        return
+
+    if not message.contact.user_id or int(message.contact.user_id) != int(message.from_user.id):
+        await safe_reply(
+            message,
+            "⛔ <b>Проверка безопасности не пройдена:</b> пересланный или чужой контакт не принимается.\n"
+            "Нажмите кнопку <b>«📱 Подтвердить номер телефона»</b> ниже 👇",
+            reply_markup=_build_verification_reply_keyboard(),
+        )
+        return
+
+    if not is_phone_hash_configured():
+        await safe_reply(
+            message,
+            "⚙️ <b>Верификация по номеру телефона ещё не настроена на сервере.</b>\n"
+            "Вы можете подать заявку с выбором класса:",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+        await message.answer("Выберите действие:", reply_markup=_build_verification_inline_keyboard())
+        return
+
+    raw_phone = message.contact.phone_number
+    try:
+        p_hash = hash_phone(raw_phone)
+    except ValueError:
+        await safe_reply(
+            message,
+            "❌ Не удалось распознать номер телефона. Попробуйте подать заявку с указанием класса:",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+        await message.answer("Выберите класс:", reply_markup=_build_verification_inline_keyboard())
+        return
+    finally:
+        raw_phone = ""
+
+    uid = message.from_user.id
+    nick = f"@{message.from_user.username}" if message.from_user.username else None
+    full_name = f"{message.from_user.first_name or ''} {message.from_user.last_name or ''}".strip() or None
+    _AWAITING_ACCESS_NAME.pop(uid, None)
+
+    res = verify_user_by_phone_hash(uid, p_hash, telegram_nick=nick, full_name=full_name)
+    status = res.get("status")
+
+    if status in ("verified", "bound"):
+        cls = res.get("class_name") or DEFAULT_CLASS_NAME
+        if status == "bound":
+            msg = (
+                f"✅ <b>Номер телефона успешно привязан к вашему профилю!</b>\n\n"
+                f"🏫 Ваш класс: <b>{html.escape(cls)}</b>\n"
+                f"Можете продолжать работу в портале 👇"
+            )
+        else:
+            msg = (
+                f"🎉 <b>Вы успешно подтвердили номер и зачислены в класс {html.escape(cls)}!</b>\n\n"
+                f"Открывайте ДЗ Портал в Telegram или входите через браузер/PWA 👇"
+            )
+        await safe_reply(message, msg, reply_markup=ReplyKeyboardRemove())
+        await message.answer(
+            "🎒 <b>Главное меню:</b>",
+            parse_mode="HTML",
+            reply_markup=_build_verified_portal_markup(cls, include_web_btn=True),
+        )
+        return
+
+    if status == "already_claimed":
+        admin_ids = sorted(get_admin_ids())
+        admin_btn = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(
+                text="✉️ Написать администратору",
+                url=f"tg://user?id={admin_ids[0]}" if admin_ids else "https://t.me/swaga_wagaa",
+            )
+        ]])
+        await safe_reply(
+            message,
+            "⛔ <b>Этот номер уже привязан к другому Telegram-аккаунту.</b>\n\n"
+            "Если вы сменили аккаунт или это ошибка базы — свяжитесь с администратором:",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+        await message.answer("Связь с администратором:", reply_markup=admin_btn)
+        return
+
+    if status == "not_found":
+        classes = get_available_classes()
+        await safe_reply(
+            message,
+            "🤔 <b>Ваш номер не найден в списке от школы.</b>\n\n"
+            "Так часто бывает, если в базе школы указан телефон родителя или старая SIM-карта. "
+            "Не переживайте — просто выберите свой класс ниже, чтобы староста или админ открыли вам доступ 👇",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+        await message.answer(
+            "🏫 <b>Выберите ваш класс:</b>",
+            parse_mode="HTML",
+            reply_markup=_build_class_picker_keyboard(classes),
+        )
+        return
+
+    await safe_reply(
+        message,
+        "❌ Ошибка проверки номера. Попробуйте снова или подайте заявку через «Номера нет в списке».",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+    await message.answer("Резервный вход:", reply_markup=_build_verification_inline_keyboard())
+
+
 @dp.message(CommandStart())
-async def handle_start(message: Message):
+async def handle_start(message: Message, command: CommandObject = None):
     # В групповых чатах команда /start отключена и игнорируется
     if message.chat.type in ("group", "supergroup", "channel"):
         return
 
-    record_user_activity(message.from_user)
+    uid = message.from_user.id
+    start_arg = (command.args or "").strip().lower() if command and command.args else ""
+
     try:
         await sync_menu_button(message.chat.id)
     except Exception:
         pass
+
+    ok, user_row, user_class, _ = _get_verified_user_and_class(message.from_user)
+    if not ok:
+        record_user_activity(message.from_user)
+        await _send_verification_gate(message)
+        return
+
+    record_user_activity(message.from_user)
+
+    if start_arg == "bind_phone":
+        if user_row and user_row.get("has_phone"):
+            await safe_reply(
+                message,
+                f"✅ Телефон уже привязан к вашему профилю (<b>{html.escape(user_class)}</b>).",
+                reply_markup=_build_verified_portal_markup(user_class, include_web_btn=True),
+            )
+        else:
+            await safe_reply(
+                message,
+                f"📱 <b>Привязка номера телефона к профилю ({html.escape(user_class)})</b>\n\n"
+                f"Нажмите кнопку ниже — мы сохраним только хэш номера в вашей текущей записи, ничего не сбрасывая 👇",
+                reply_markup=_build_verification_reply_keyboard(),
+            )
+        return
+
+    if start_arg == "web_login":
+        await _send_web_login_link(message, uid)
+        return
+
     user_name = message.from_user.first_name or "ученик"
     text = (
         f"👋 Привет, <b>{html.escape(user_name)}</b>!\n\n"
-        f"🎒 Добро пожаловать в <b>ДЗ Портал 10-го класса</b>.\n\n"
-        f"Здесь собраны все актуальные домашние задания, дедлайны, фото учебников и конспектов.\n\n"
+        f"🎒 Добро пожаловать в <b>ДЗ Портал · {html.escape(user_class)}</b>.\n\n"
+        f"Здесь собраны все актуальные домашние задания, дедлайны, фото учебников и конспектов вашего класса.\n\n"
         f"Нажмите кнопку ниже, чтобы открыть приложение 👇"
     )
-    start_keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🚀 Открыть ДЗ Портал", web_app=WebAppInfo(url=WEB_APP_LAUNCH_URL))],
-        [
-            InlineKeyboardButton(text="🏆 Таблица лидеров", callback_data="open_leaderboard"),
-            InlineKeyboardButton(text="⚙️ Уведомления", callback_data="open_settings")
-        ]
-    ])
-    await safe_reply(message, text, reply_markup=start_keyboard)
+    await safe_reply(message, text, reply_markup=_build_verified_portal_markup(user_class, include_web_btn=True))
+
+
+@dp.message(Command("web", "login", "pwa", "браузер"))
+async def handle_web_login_command(message: Message):
+    if message.chat.type != "private":
+        await safe_reply(
+            message,
+            "🔐 Для входа в браузер или PWA напишите боту в личные сообщения команду <code>/web</code>.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="🔑 Войти через бота", url="https://t.me/my_hw_manager_bot?start=web_login")
+            ]]),
+        )
+        return
+    allowed, _, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
+    await _send_web_login_link(message, message.from_user.id)
+
+
+def _find_user_id_by_target(raw_target: str) -> Optional[int]:
+    t = (raw_target or "").strip()
+    if not t:
+        return None
+    if t.isdigit():
+        return int(t)
+    clean_nick = normalize_nick(t)
+    if not clean_nick:
+        return None
+    for u in get_all_users(class_name=None, verified_only=False) or []:
+        if normalize_nick(u.get("telegram_nick")) == clean_nick:
+            return int(u["id"])
+    return None
+
+
+@dp.message(Command("setmod"))
+async def handle_set_moderator(message: Message, command: CommandObject = None):
+    if not _is_bot_admin(message.from_user):
+        await safe_reply(message, "⛔ Команда доступна только главному администратору.")
+        return
+    args = (command.args or "").split(maxsplit=1) if command and command.args else []
+    if len(args) < 2:
+        await safe_reply(message, "Использование: <code>/setmod @username 9-Б</code> или <code>/setmod 123456789 9-Б</code>")
+        return
+    target_uid = _find_user_id_by_target(args[0])
+    cls_norm = normalize_class_name(args[1])
+    if not target_uid or not cls_norm:
+        await safe_reply(message, "❌ Пользователь не найден в базе (он должен хотя бы раз написать /start боту) или некорректный класс.")
+        return
+    ok = set_user_role_and_class(target_uid, role="moderator", class_name=cls_norm, is_verified=True)
+    if not ok:
+        await safe_reply(message, "❌ Не удалось назначить модератора.")
+        return
+    await safe_reply(message, f"✅ Пользователь <code>{target_uid}</code> назначен модератором (старостой) класса <b>{html.escape(cls_norm)}</b>.")
+    if bot:
+        try:
+            await bot.send_message(
+                target_uid,
+                f"⭐ Вам назначена роль <b>старосты (модератора)</b> класса <b>{html.escape(cls_norm)}</b>.\n"
+                f"Теперь заявки новых учеников вашего класса будут приходить вам на одобрение.",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+
+
+@dp.message(Command("unsetmod"))
+async def handle_unset_moderator(message: Message, command: CommandObject = None):
+    if not _is_bot_admin(message.from_user):
+        await safe_reply(message, "⛔ Команда доступна только главному администратору.")
+        return
+    arg = (command.args or "").strip() if command and command.args else ""
+    target_uid = _find_user_id_by_target(arg)
+    if not target_uid:
+        await safe_reply(message, "Использование: <code>/unsetmod @username</code> или <code>/unsetmod 123456789</code>")
+        return
+    if set_user_role_and_class(target_uid, role="student"):
+        await safe_reply(message, f"✅ Роль модератора снята с пользователя <code>{target_uid}</code>.")
+    else:
+        await safe_reply(message, "❌ Не удалось обновить роль.")
+
+
+@dp.message(Command("setclass"))
+async def handle_set_group_class(message: Message, command: CommandObject = None):
+    if message.chat.type not in ("group", "supergroup"):
+        await safe_reply(message, "ℹ️ Команда <code>/setclass 9-Б</code> привязывает групповой чат к классу и работает в группе.")
+        return
+    actor_db = get_user(message.from_user.id) if message.from_user else None
+    cls_arg = normalize_class_name((command.args or "").strip()) if command and command.args else ""
+    if not _is_bot_admin(message.from_user) and not is_staff_for_class(actor_db, cls_arg):
+        await safe_reply(message, "⛔ Менять класс группы может администратор или староста этого класса.")
+        return
+    if not cls_arg:
+        await safe_reply(message, "Использование: <code>/setclass 9-Б</code>")
+        return
+    upsert_group_chat(
+        chat_id=message.chat.id,
+        title=message.chat.title or "Группа класса",
+        chat_type=message.chat.type,
+        added_by=message.from_user.id if message.from_user else None,
+        is_active=1,
+        remind_time="18:00",
+        class_name=cls_arg,
+    )
+    await safe_reply(message, f"✅ Эта группа привязана к классу <b>{html.escape(cls_arg)}</b>.")
 
 @dp.message(Command("top", "leaderboard", "rating", "рейтинг"))
 async def handle_leaderboard_command(message: Message):
+    allowed, eff_cls, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
-    leaders = get_leaderboard("10-А")
-    text = format_leaderboard_text(leaders)
+    leaders = get_leaderboard(eff_cls)
+    text = format_leaderboard_text(leaders, class_name=eff_cls)
     await safe_reply(
         message,
         text,
@@ -2240,6 +2893,9 @@ async def handle_remind(message: Message, command: CommandObject = None):
         await handle_remind_group(message, command=command)
         return
 
+    allowed, eff_cls, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     target_hour = None
     if command and command.args:
@@ -2253,7 +2909,7 @@ async def handle_remind(message: Message, command: CommandObject = None):
         elif arg.isdigit():
             target_hour = int(arg)
 
-    text, has_tasks = build_reminder_notification(message.from_user.id, hour=target_hour)
+    text, has_tasks = build_reminder_notification(message.from_user.id, hour=target_hour, class_name=eff_cls)
     btn_text = "🚀 Открыть ДЗ Портал" if has_tasks else "🎒 Открыть ДЗ Портал"
     await safe_reply(message, text, reply_markup=get_portal_keyboard(btn_text, chat_or_type=message))
 
@@ -2266,6 +2922,11 @@ async def on_bot_joined_group(event: ChatMemberUpdated):
     chat = event.chat
     if chat.type in ("group", "supergroup"):
         user = event.from_user
+        grp_cls = DEFAULT_CLASS_NAME
+        if user:
+            ok_u, _, u_cls, _ = _get_verified_user_and_class(user)
+            if ok_u and u_cls:
+                grp_cls = u_cls
         upsert_group_chat(
             chat_id=chat.id,
             title=chat.title or "Групповой чат",
@@ -2273,16 +2934,17 @@ async def on_bot_joined_group(event: ChatMemberUpdated):
             added_by=user.id if user else None,
             is_active=1,
             remind_time="18:00",
-            class_name="10-А"
+            class_name=grp_cls
         )
         welcome_text = (
-            f"👋 <b>Всем привет! Я помощник по Д/З для {html.escape(chat.title or 'вашего класса')}!</b>\n\n"
+            f"👋 <b>Всем привет! Я помощник по Д/З для {html.escape(chat.title or 'вашего класса')} ({html.escape(grp_cls)})!</b>\n\n"
             "📌 <b>Простые команды в группе:</b>\n"
             "• <b>/dz</b> (или <code>/dz алгебра</code>) — Д/З на завтра\n"
             "• <b>/today</b> (или <code>/today физика</code>) — Д/З на сегодня\n"
             "• <b>/week</b> — задания на всю неделю\n"
             "• <b>/top</b> — таблица лидеров класса\n"
             "• <b>/remind</b> — авто-напоминания группы (<code>on</code> / <code>off</code> / <code>18:30</code>)\n"
+            "• <b>/setclass</b> — сменить привязанный класс группы\n"
             "• <b>/help</b> — справка по командам\n\n"
             "💡 <i>Или просто напишите в чат: «Что завтра по алгебре?» — бот ответит!</i>"
         )
@@ -2309,6 +2971,9 @@ async def on_bot_left_group(event: ChatMemberUpdated):
 
 @dp.message(Command("dz", "дз", "tomorrow", "завтра", "hw", "tasks"))
 async def handle_tomorrow(message: Message, command: CommandObject = None):
+    allowed, eff_cls, is_group = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     now_local = datetime.now(TARGET_TZ)
     tomorrow = now_local.date() + timedelta(days=1)
@@ -2326,15 +2991,15 @@ async def handle_tomorrow(message: Message, command: CommandObject = None):
             subj_part = arg_subject.split(maxsplit=1)[1].strip()
             await handle_today_tasks(message, command=CommandObject(prefix="/", command="today", args=subj_part))
             return
-        await send_subject_homework(message, subject_query=arg_subject, target_date_str=tomorrow_str)
+        await send_subject_homework(message, subject_query=arg_subject, target_date_str=tomorrow_str, class_name=eff_cls)
         return
 
-    tasks = get_class_tasks_for_date(tomorrow_str, class_name="10-А")
+    tasks = get_class_tasks_for_date(tomorrow_str, class_name=eff_cls)
 
     if not tasks:
         upcoming_lines = []
         try:
-            pending = get_pending_tasks(message.from_user.id if message.chat.type == "private" else 0, class_name="10-А")
+            pending = get_pending_tasks(message.from_user.id if not is_group else 0, class_name=eff_cls)
             upcoming_list = [t for t in pending if str(t.get("due_date", "")) > tomorrow_str][:3]
             for t in upcoming_list:
                 s_name = t.get("subject", "Предмет")
@@ -2494,9 +3159,9 @@ async def handle_notify_all(message: Message, command: CommandObject = None):
 
     mode_label = f"{target_hour}:00" if target_hour is not None else "текущее время"
     await message.answer(f"📢 Запускаю рассылку напоминаний ({mode_label}) всем ученикам...")
-    users = get_all_users()
+    users = get_all_users(class_name=None, verified_only=True)
     if not users:
-        users = [{"id": message.from_user.id}]
+        users = [{"id": message.from_user.id, "class_name": DEFAULT_CLASS_NAME}]
 
     sent_count = 0
     skipped_count = 0
@@ -2506,8 +3171,9 @@ async def handle_notify_all(message: Message, command: CommandObject = None):
         uid = u.get("id")
         if not uid:
             continue
+        u_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
         try:
-            text, has_tasks = build_reminder_notification(uid, hour=target_hour)
+            text, has_tasks = build_reminder_notification(uid, hour=target_hour, class_name=u_cls)
             if has_tasks:
                 await bot.send_message(
                     chat_id=uid,
@@ -2534,6 +3200,9 @@ async def handle_notify_all(message: Message, command: CommandObject = None):
 
 @dp.message(Command("today", "сегодня"))
 async def handle_today_tasks(message: Message, command: CommandObject = None):
+    allowed, eff_cls, is_group = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     today = get_local_today()
     today_str = today.isoformat()
@@ -2542,14 +3211,13 @@ async def handle_today_tasks(message: Message, command: CommandObject = None):
 
     if command and command.args:
         arg_subject = command.args.strip()
-        await send_subject_homework(message, subject_query=arg_subject, target_date_str=today_str)
+        await send_subject_homework(message, subject_query=arg_subject, target_date_str=today_str, class_name=eff_cls)
         return
 
-    is_group = message.chat.type in ("group", "supergroup")
     if is_group:
-        tasks = get_class_tasks_for_date(today_str, class_name="10-А")
+        tasks = get_class_tasks_for_date(today_str, class_name=eff_cls)
     else:
-        tasks = get_today_tasks(message.from_user.id, today_str)
+        tasks = get_today_tasks(message.from_user.id, today_str, class_name=eff_cls)
 
     if not tasks:
         await safe_reply(
@@ -2578,10 +3246,12 @@ async def handle_today_tasks(message: Message, command: CommandObject = None):
 
 @dp.message(Command("overdue"))
 async def handle_overdue(message: Message):
+    allowed, eff_cls, is_group = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
-    is_group = message.chat.type in ("group", "supergroup")
     today_str = get_local_today().isoformat()
-    overdue = get_overdue_tasks(0 if is_group else message.from_user.id, today_str)
+    overdue = get_overdue_tasks(0 if is_group else message.from_user.id, today_str, class_name=eff_cls)
 
     if not overdue:
         await safe_reply(message, "✨ <b>Просроченных заданий нет! Вы молодец!</b>", reply_markup=get_portal_keyboard(chat_or_type=message))
@@ -2600,13 +3270,15 @@ async def handle_overdue(message: Message):
 
 @dp.message(Command("priority", "pending"))
 async def handle_priority(message: Message):
+    allowed, eff_cls, is_group = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
-    is_group = message.chat.type in ("group", "supergroup")
     today = get_local_today()
     today_str = today.isoformat()
     tomorrow_str = (today + timedelta(days=1)).isoformat()
     in2days_str = (today + timedelta(days=2)).isoformat()
-    tasks = get_pending_tasks(0 if is_group else message.from_user.id)
+    tasks = get_pending_tasks(0 if is_group else message.from_user.id, class_name=eff_cls)
 
     if not tasks:
         await safe_reply(message, "🎉 <b>У вас нет невыполненных заданий! Всё чисто.</b>", reply_markup=get_portal_keyboard(chat_or_type=message))
@@ -2654,9 +3326,11 @@ async def handle_priority(message: Message):
 
 @dp.message(Command("week", "weekly", "неделя"))
 async def handle_weekly_command(message: Message):
+    allowed, eff_cls, is_group = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
-    is_group = message.chat.type in ("group", "supergroup")
-    text, has_tasks = build_weekly_notification(0 if is_group else message.from_user.id)
+    text, has_tasks = build_weekly_notification(0 if is_group else message.from_user.id, class_name=eff_cls)
     await safe_reply(
         message,
         text,
@@ -2675,6 +3349,9 @@ async def handle_broadcast_weekly(message: Message):
 
 @dp.message(Command("add"))
 async def handle_add(message: Message, command: CommandObject):
+    allowed, eff_cls, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     if not command.args:
         await safe_reply(message, "Использование: /add <предмет> <ГГГГ-ММ-ДД> <описание>\nПример: /add Алгебра 2026-11-16 Стр. 45 № 1-5")
@@ -2695,7 +3372,7 @@ async def handle_add(message: Message, command: CommandObject):
     user = message.from_user
     nick = f"@{user.username}" if user.username else (user.first_name or "Ученик")
     full_name = f"{user.first_name or ''} {user.last_name or ''}".strip()
-    task_id = add_task(user.id, subject, description, due_date, telegram_nick=nick, full_name=full_name)
+    task_id = add_task(user.id, subject, description, due_date, class_name=eff_cls, telegram_nick=nick, full_name=full_name)
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="✅ Отметить сделанным", callback_data=f"done:{task_id}")],
@@ -2704,23 +3381,34 @@ async def handle_add(message: Message, command: CommandObject):
 
     await safe_reply(
         message,
-        f"✅ Добавлено #{task_id}: [{html.escape(subject)}] {html.escape(description)} (Дедлайн: {html.escape(due_date)})",
+        f"✅ Добавлено #{task_id} ({html.escape(eff_cls)}): [{html.escape(subject)}] {html.escape(description)} (Дедлайн: {html.escape(due_date)})",
         reply_markup=keyboard
     )
 
 @dp.message(Command("done"))
 async def handle_done(message: Message, command: CommandObject):
+    allowed, eff_cls, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     if not command.args or not command.args.isdigit():
         await safe_reply(message, "Использование: /done <номер_задания>\nПример: /done 2")
         return
 
     task_id = int(command.args)
+    t_row = get_task_by_id(task_id)
+    if not t_row or (not _is_bot_admin(message.from_user) and normalize_class_name(t_row.get("class_name"), DEFAULT_CLASS_NAME) != eff_cls):
+        await safe_reply(message, "❌ Задание не найдено или относится к другому классу.")
+        return
+
     mark_task_done(task_id, message.from_user.id)
     await safe_reply(message, f"🎉 Отлично! Задание #{task_id} отмечено выполненным.", reply_markup=get_portal_keyboard(chat_or_type=message))
 
 @dp.message(Command("delete"))
 async def handle_delete(message: Message, command: CommandObject):
+    allowed, _, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     if not command.args or not command.args.isdigit():
         await safe_reply(message, "Использование: /delete <номер_задания>\nПример: /delete 2")
@@ -2735,18 +3423,29 @@ async def handle_delete(message: Message, command: CommandObject):
 
 @dp.message(Command("delete_all"))
 async def handle_delete_all(message: Message):
+    allowed, _, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     delete_all_tasks(message.from_user.id)
     await safe_reply(message, "🗑️ Все ваши задания успешно удалены.")
 
 @dp.message(Command("materials"))
 async def handle_materials(message: Message, command: CommandObject):
+    allowed, eff_cls, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     if not command.args or not command.args.isdigit():
         await safe_reply(message, "Использование: /materials <номер_задания>")
         return
 
     task_id = int(command.args)
+    t_row = get_task_by_id(task_id)
+    if not t_row or (not _is_bot_admin(message.from_user) and normalize_class_name(t_row.get("class_name"), DEFAULT_CLASS_NAME) != eff_cls):
+        await safe_reply(message, "❌ Задание не найдено или относится к другому классу.")
+        return
+
     materials = get_materials_for_task(task_id)
 
     if not materials:
@@ -2773,10 +3472,11 @@ async def handle_materials(message: Message, command: CommandObject):
 @dp.message(Command("help"))
 async def handle_help(message: Message):
     record_user_activity(message.from_user)
-    is_group = message.chat.type in ("group", "supergroup")
+    allowed, eff_cls, is_group = _resolve_target_class(message)
+    cls_lbl = html.escape(eff_cls or DEFAULT_CLASS_NAME)
     if is_group:
         help_text = (
-            "🤖 <b>Простые команды бота в группе 10-А:</b>\n\n"
+            f"🤖 <b>Простые команды бота в группе {cls_lbl}:</b>\n\n"
             "• <b>/dz</b> — Д/З на завтра (или <code>/dz алгебра</code>, <code>/dz сегодня</code>)\n"
             "• <b>/today</b> — Д/З на сегодня (или <code>/today физика</code>)\n"
             "• <b>/week</b> — задания на всю неделю\n"
@@ -2786,9 +3486,11 @@ async def handle_help(message: Message):
             "💡 <i>Или просто спросите в чате: «что задали на завтра по алгебре?» — бот ответит!</i>"
         )
     else:
+        header_cls = f"({cls_lbl})" if allowed else "(Школьный ДЗ Портал)"
         help_text = (
-            "🤖 <b>Команды ДЗ Бота 10-го класса:</b>\n\n"
-            "• <b>/start</b> — Главное меню и запуск приложения\n"
+            f"🤖 <b>Команды ДЗ Бота {header_cls}:</b>\n\n"
+            "• <b>/start</b> — Главное меню, проверка доступа и запуск приложения\n"
+            "• <b>/web</b> — Войти в веб-версию / PWA через одноразовую ссылку\n"
             "• <b>/dz</b> (или <b>/tomorrow</b>) — Задания на завтра\n"
             "• <b>/dz [предмет]</b> — Д/З по предмету (с фото!)\n"
             "• <b>/today</b> — Задания на сегодня\n"
@@ -2825,6 +3527,45 @@ async def handle_text_fallback(message: Message):
     if not raw_text:
         return
 
+    is_group = message.chat.type in ("group", "supergroup")
+
+    # Заявка без номера телефона: ожидание ФИО после выбора класса
+    if not is_group and message.from_user:
+        _prune_awaiting_access()
+        pending_entry = _AWAITING_ACCESS_NAME.get(message.from_user.id)
+        if pending_entry and not raw_text.startswith("/"):
+            if raw_text.lower() in ("отмена", "cancel", "назад"):
+                _AWAITING_ACCESS_NAME.pop(message.from_user.id, None)
+                await safe_reply(message, "❌ Подача заявки отменена.", reply_markup=ReplyKeyboardRemove())
+                await _send_verification_gate(message)
+                return
+            clean_name = " ".join(raw_text.split())
+            if len(clean_name) < 2 or len(clean_name) > 120:
+                await safe_reply(message, "✍️ Укажите, пожалуйста, ваши <b>Имя и Фамилию</b> (от 2 до 120 символов):")
+                return
+            _AWAITING_ACCESS_NAME.pop(message.from_user.id, None)
+            chosen_cls = normalize_class_name(pending_entry.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            nick = f"@{message.from_user.username}" if message.from_user.username else None
+            res = create_access_request(
+                message.from_user.id,
+                clean_name,
+                chosen_cls,
+                telegram_nick=nick,
+            )
+            req_row = res.get("request") if isinstance(res, dict) else None
+            if req_row:
+                await _dispatch_access_request_notifications(req_row)
+                await safe_reply(
+                    message,
+                    f"📩 <b>Заявка отправлена!</b>\n"
+                    f"Класс: <b>{html.escape(chosen_cls)}</b>\n"
+                    f"ФИО: <b>{html.escape(clean_name)}</b>\n\n"
+                    "Модератор класса или администратор рассмотрит её, после чего вы получите уведомление здесь.",
+                )
+            else:
+                await safe_reply(message, "⚠️ Не удалось сохранить заявку. Попробуйте позже или выберите другой способ через /start.")
+            return
+
     # Запасная обработка команд со слэшем (на случай если Command filter не сработал из-за формата mention)
     if raw_text.startswith("/"):
         parts = raw_text.split(maxsplit=1)
@@ -2859,8 +3600,10 @@ async def handle_text_fallback(message: Message):
         elif cmd_clean == "help":
             await handle_help(message)
             return
+        elif cmd_clean == "web":
+            await handle_web_login_command(message)
+            return
 
-    is_group = message.chat.type in ("group", "supergroup")
     bot_info = None
     try:
         bot_info = await bot.get_me() if bot else None
@@ -2892,6 +3635,10 @@ async def handle_text_fallback(message: Message):
         # В групповом чате бот не спамит и игнорирует обычные разговоры одноклассников
         return
 
+    allowed, eff_cls, is_group = await _ensure_private_verified(message)
+    if not allowed:
+        return
+
     now_local = datetime.now(TARGET_TZ)
     today = now_local.date()
     today_str = today.isoformat()
@@ -2902,25 +3649,25 @@ async def handle_text_fallback(message: Message):
     target_date = today_str if ("сегодня" in raw_text.lower()) else tomorrow_str
 
     # Поиск предмета в тексте (например: "алгебра", "физика", "геометрия")
-    found_subject = find_subject_in_text(raw_text)
+    found_subject = find_subject_in_text(raw_text, class_name=eff_cls)
 
     if found_subject:
-        await send_subject_homework(message, subject_query=found_subject, target_date_str=target_date)
+        await send_subject_homework(message, subject_query=found_subject, target_date_str=target_date, class_name=eff_cls)
         return
 
     # Если спросили в общем про завтра / сегодня или упомянули бота
     if "сегодня" in raw_text.lower() or "завтра" in raw_text.lower() or is_hw_query or is_mentioned:
         if "сегодня" in raw_text.lower():
-            tasks = get_class_tasks_for_date(today_str, class_name="10-А")
+            tasks = get_class_tasks_for_date(today_str, class_name=eff_cls)
             day_title = "сегодня"
         else:
-            tasks = get_class_tasks_for_date(tomorrow_str, class_name="10-А")
+            tasks = get_class_tasks_for_date(tomorrow_str, class_name=eff_cls)
             day_title = "завтра"
 
         if not tasks:
             upcoming_lines = []
             try:
-                pending = get_pending_tasks(message.from_user.id if not is_group else 0, class_name="10-А")
+                pending = get_pending_tasks(message.from_user.id if not is_group else 0, class_name=eff_cls)
                 target_str = today_str if day_title == "сегодня" else tomorrow_str
                 upcoming_list = [t for t in pending if str(t.get("due_date", "")) > target_str][:3]
                 for t in upcoming_list:

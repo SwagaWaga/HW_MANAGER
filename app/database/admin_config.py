@@ -5,6 +5,7 @@ DEFAULT_ADMIN_IDS = {5783100321}
 DEFAULT_ADMIN_NICKS = {"swaga_wagaa"}
 TEST_ANALYTICS_IDS = {12345, 999999999, 1087968824}
 TEST_ANALYTICS_NICKS = {"guest", "student123", "groupanonymousbot", "ученик_10а", "ник"}
+VALID_USER_ROLES = {"student", "moderator", "teacher", "admin"}
 
 
 def normalize_nick(nick: Optional[str]) -> str:
@@ -58,12 +59,40 @@ def resolve_effective_role(
     requested_role: Optional[str] = None,
     existing_role: Optional[str] = None,
 ) -> str:
-    """Resolves persistent DB role without ever downgrading configured or existing admins."""
+    """Resolves persistent DB role without ever downgrading admins or class moderators."""
     if is_admin_identity(user_id=user_id, telegram_nick=telegram_nick, role=existing_role):
         return "admin"
-    if (requested_role or "").strip().lower() == "admin":
+    req_low = (requested_role or "").strip().lower()
+    ex_low = (existing_role or "").strip().lower()
+    if req_low == "admin":
         return "admin"
+    if req_low in ("moderator", "teacher"):
+        return req_low
+    if ex_low in ("moderator", "teacher"):
+        return ex_low
     return "student"
+
+
+def is_staff_for_class(
+    user: Optional[dict],
+    target_class: Optional[str] = None,
+) -> bool:
+    """Returns True if user is global admin or moderator assigned to target_class."""
+    if not isinstance(user, dict):
+        return False
+    if is_admin_identity(
+        user_id=user.get("id"),
+        telegram_nick=user.get("telegram_nick"),
+        role=user.get("role"),
+    ):
+        return True
+    role_low = str(user.get("role") or "").strip().lower()
+    if role_low != "moderator":
+        return False
+    if not target_class:
+        return True
+    u_cls = str(user.get("class_name") or "").strip().lower()
+    return bool(u_cls and u_cls == str(target_class).strip().lower())
 
 
 def is_excluded_analytics_identity(

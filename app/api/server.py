@@ -44,12 +44,34 @@ try:
         save_read_state_snapshot,
         touch_user_presence,
         record_analytics_events_batch,
+        upsert_school_roster_batch,
+        verify_user_by_phone_hash,
+        get_available_classes,
+        get_class_moderators,
+        set_user_role_and_class,
+        create_access_request,
+        get_pending_access_request,
+        get_access_request_by_id,
+        resolve_access_request,
+        create_auth_token,
+        consume_one_time_auth_token,
+        consume_short_login_code,
+        get_user_by_session_token,
+        extend_auth_session,
+        revoke_auth_token,
     )
     from app.database.admin_config import (
         is_admin_identity,
         resolve_effective_role,
         get_admin_ids,
         is_excluded_analytics_identity,
+        is_staff_for_class,
+    )
+    from app.database.roster_utils import (
+        DEFAULT_CLASS_NAME,
+        normalize_class_name,
+        hash_phone,
+        is_phone_hash_configured,
     )
 except ImportError:
     from db import (
@@ -91,12 +113,34 @@ except ImportError:
         save_read_state_snapshot,
         touch_user_presence,
         record_analytics_events_batch,
+        upsert_school_roster_batch,
+        verify_user_by_phone_hash,
+        get_available_classes,
+        get_class_moderators,
+        set_user_role_and_class,
+        create_access_request,
+        get_pending_access_request,
+        get_access_request_by_id,
+        resolve_access_request,
+        create_auth_token,
+        consume_one_time_auth_token,
+        consume_short_login_code,
+        get_user_by_session_token,
+        extend_auth_session,
+        revoke_auth_token,
     )
     from admin_config import (
         is_admin_identity,
         resolve_effective_role,
         get_admin_ids,
         is_excluded_analytics_identity,
+        is_staff_for_class,
+    )
+    from roster_utils import (
+        DEFAULT_CLASS_NAME,
+        normalize_class_name,
+        hash_phone,
+        is_phone_hash_configured,
     )
 import uuid
 import os
@@ -817,9 +861,9 @@ def _validate_safe_external_url(raw_url: str, *, auto_https: bool = True, raise_
     return s
 
 
-def _extract_verified_tg_user_id(raw_init_data: Optional[str]) -> Optional[int]:
-    """Проверяет Telegram WebApp initData (HMAC-SHA256 по BOT_TOKEN) и возвращает telegram user_id."""
-    raw = (raw_init_data or "").strip()
+def _verify_tg_signed_payload(raw_query: Optional[str], max_age_sec: int = 86400) -> Optional[Dict[str, str]]:
+    """Проверяет HMAC-SHA256 подпись Telegram WebApp (initData / requestContact.response)."""
+    raw = (raw_query or "").strip()
     bot_token = (os.getenv("BOT_TOKEN") or "").strip()
     if not raw or not bot_token:
         return None
@@ -843,15 +887,112 @@ def _extract_verified_tg_user_id(raw_init_data: Optional[str]) -> Optional[int]:
 
         auth_date = int(data_map.get("auth_date") or 0)
         now = time.time()
-        if auth_date <= 0 or (now - auth_date) > 86400 or (auth_date - now) > 120:
+        if auth_date <= 0 or (now - auth_date) > max_age_sec or (auth_date - now) > 120:
             return None
+        return data_map
+    except Exception:
+        return None
 
+
+def _extract_verified_tg_user_id(raw_init_data: Optional[str]) -> Optional[int]:
+    """Проверяет Telegram WebApp initData (HMAC-SHA256 по BOT_TOKEN) и возвращает telegram user_id."""
+    data_map = _verify_tg_signed_payload(raw_init_data, max_age_sec=86400)
+    if not data_map:
+        return None
+    try:
         user_raw = data_map.get("user") or ""
         user_obj = json.loads(user_raw) if user_raw else {}
         uid = int(user_obj.get("id") or 0)
         return uid if uid > 0 else None
     except Exception:
         return None
+
+
+def _get_media_signing_key() -> bytes:
+    raw = (os.getenv("PHONE_HASH_SECRET") or os.getenv("BOT_TOKEN") or os.getenv("ADMIN_SECRET_KEY") or "").strip()
+    return hashlib.sha256(("hw_media_key:" + raw).encode("utf-8")).digest()
+
+
+def _create_media_token(uid: int, ttl_sec: int = 43200) -> str:
+    if not uid or uid <= 0:
+        return ""
+    exp = int(time.time()) + ttl_sec
+    msg = f"{int(uid)}.{exp}"
+    sig = hmac.new(_get_media_signing_key(), msg.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    return f"{msg}.{sig}"
+
+
+def _verify_media_token(token: Optional[str]) -> Optional[int]:
+    if not token or "." not in token:
+        return None
+    try:
+        uid_s, exp_s, sig = token.strip().split(".", 2)
+        uid = int(uid_s)
+        exp = int(exp_s)
+        if uid <= 0 or exp < int(time.time()):
+            return None
+        msg = f"{uid}.{exp}"
+        expected = hmac.new(_get_media_signing_key(), msg.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+        if not hmac.compare_digest(expected, sig):
+            return None
+        return uid
+    except Exception:
+        return None
+
+
+def _is_https_request(request: Request) -> bool:
+    proto = (request.headers.get("x-forwarded-proto") or "").strip().lower()
+    return request.url.scheme == "https" or proto.startswith("https")
+
+
+def _extract_session_token_from_request(request: Optional[Request]) -> str:
+    if not request:
+        return ""
+    cookie_tok = (request.cookies.get("hw_session") or "").strip()
+    if cookie_tok:
+        return cookie_tok
+    hdr_tok = (request.headers.get("x-session-token") or "").strip()
+    if hdr_tok:
+        return hdr_tok
+    return ""
+
+
+def _resolve_authenticated_uid(
+    request: Optional[Request],
+    claimed_user_id: Optional[int] = None,
+    *,
+    require_positive: bool = True,
+) -> Tuple[int, str]:
+    """
+    Строго проверяет личность по Telegram initData ИЛИ серверной сессии (hw_session / X-Session-Token).
+    Полностью блокирует подмену чужого user_id и анонимный вход под 12345.
+    Возвращает (uid, auth_source: 'tg_webapp' | 'session' | 'anonymous').
+    """
+    try:
+        claimed = int(claimed_user_id or 0)
+    except (TypeError, ValueError):
+        claimed = 0
+
+    raw_hdr = (request.headers.get("x-telegram-init-data") or "").strip() if request else ""
+    if raw_hdr:
+        verified_uid = _extract_verified_tg_user_id(raw_hdr)
+        if not verified_uid:
+            raise HTTPException(status_code=403, detail="Недействительная подпись Telegram сессии")
+        if claimed > 0 and claimed != verified_uid:
+            raise HTTPException(status_code=403, detail="Несовпадение Telegram-пользователя")
+        return verified_uid, "tg_webapp"
+
+    sess_tok = _extract_session_token_from_request(request)
+    if sess_tok:
+        sess_uid = get_user_by_session_token(sess_tok)
+        if sess_uid and sess_uid > 0:
+            if claimed > 0 and claimed != sess_uid:
+                raise HTTPException(status_code=403, detail="Несовпадение пользователя сессии")
+            return sess_uid, "session"
+
+    if require_positive:
+        raise HTTPException(status_code=401, detail="Требуется авторизация через Telegram")
+    return 0, "anonymous"
 
 
 def _has_verified_tg_header(request: Optional[Request], expected_user_id: int) -> bool:
@@ -870,29 +1011,51 @@ def _assert_actor_matches_header(
     *,
     require_positive: bool = True,
 ) -> int:
-    try:
-        uid = int(claimed_user_id or 0)
-    except (TypeError, ValueError):
-        uid = 0
-
-    raw_hdr = (request.headers.get("x-telegram-init-data") or "").strip() if request else ""
-    if raw_hdr:
-        verified_uid = _extract_verified_tg_user_id(raw_hdr)
-        if not verified_uid:
-            raise HTTPException(status_code=403, detail="Недействительная подпись Telegram сессии")
-        if uid > 0 and verified_uid != uid:
-            raise HTTPException(status_code=403, detail="Несовпадение Telegram-пользователя")
-        if uid <= 0:
-            uid = verified_uid
-
-    if require_positive and uid <= 0:
-        raise HTTPException(status_code=401, detail="Требуется авторизация пользователя")
+    uid, _ = _resolve_authenticated_uid(request, claimed_user_id, require_positive=require_positive)
     return uid
 
 
-def _authorize_task_edit_access(task: Dict[str, Any], uid: int) -> None:
-    if _is_admin_user(uid):
+def _resolve_verified_actor_and_class(
+    request: Optional[Request],
+    claimed_user_id: Optional[int] = None,
+    requested_class: Optional[str] = None,
+) -> Tuple[int, Dict[str, Any], str, bool]:
+    """
+    Проверяет: (1) криптографическую сессию/initData, (2) is_verified == True или роль администратора,
+    (3) возвращает (uid, user_dict, effective_class_name, is_admin).
+    """
+    uid, _ = _resolve_authenticated_uid(request, claimed_user_id, require_positive=True)
+    if uid <= 0 or uid == 12345:
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+
+    u = get_user(uid)
+    is_adm = is_admin_identity(
+        user_id=uid,
+        telegram_nick=u.get("telegram_nick") if isinstance(u, dict) else None,
+        role=u.get("role") if isinstance(u, dict) else None,
+    )
+    if is_adm:
+        if not u:
+            upsert_user(uid, role="admin", class_name=DEFAULT_CLASS_NAME, is_verified=True)
+            u = get_user(uid) or {"id": uid, "role": "admin", "class_name": DEFAULT_CLASS_NAME, "is_verified": True}
+        eff_cls = normalize_class_name(requested_class, default="") or normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        return uid, u, eff_cls, True
+
+    if not isinstance(u, dict) or not bool(u.get("is_verified")):
+        raise HTTPException(status_code=403, detail="verification_required")
+
+    user_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+    return uid, u, user_cls, False
+
+
+def _authorize_task_edit_access(task: Dict[str, Any], uid: int, *, user_class: Optional[str] = None, is_admin: Optional[bool] = None) -> None:
+    adm = _is_admin_user(uid) if is_admin is None else bool(is_admin)
+    if adm:
         return
+    if user_class:
+        t_cls = normalize_class_name(task.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        if t_cls != normalize_class_name(user_class, default=DEFAULT_CLASS_NAME):
+            raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
     try:
         task_author = int(task.get("user_id") or 0)
     except (TypeError, ValueError):
@@ -921,10 +1084,20 @@ def _assert_admin_request(
             headers={"Retry-After": str(retry_after)},
         )
 
-    uid = _assert_actor_matches_header(request, user_id, require_positive=False)
     hdr_secret = (request.headers.get("x-admin-secret") or "").strip()
     eff_secret = admin_secret if admin_secret is not None else (hdr_secret or None)
-    if not _is_admin_user(uid, eff_secret):
+    secret_required = (os.getenv("ADMIN_SECRET_KEY") or "").strip()
+    if secret_required and eff_secret and hmac.compare_digest(str(eff_secret), secret_required):
+        return
+
+    try:
+        uid, _ = _resolve_authenticated_uid(request, user_id, require_positive=True)
+    except HTTPException:
+        with _SECURITY_RATE_LOCK:
+            _check_sliding_window(_SECURITY_RATE_BUCKETS["admin_fail"], ip_digest, 300.0, 20, now, record=True)
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    if not _is_admin_user(uid, None):
         with _SECURITY_RATE_LOCK:
             _check_sliding_window(_SECURITY_RATE_BUCKETS["admin_fail"], ip_digest, 300.0, 20, now, record=True)
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -1021,17 +1194,147 @@ def get_db_status():
         "backend": "supabase" if is_using_supabase() else "sqlite"
     }
 
+_SESSION_TTL_SECONDS = 180 * 86400  # 180 дней со скользящим продлением
+
+
+def _set_session_cookie(response: Response, request: Request, sess_tok: str) -> None:
+    response.set_cookie(
+        key="hw_session",
+        value=sess_tok,
+        max_age=_SESSION_TTL_SECONDS,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+    )
+
+
+def _issue_verified_browser_session(uid: int) -> tuple[Optional[str], Optional[Dict[str, Any]], bool]:
+    u = get_user(uid)
+    is_adm = is_admin_identity(
+        user_id=uid,
+        telegram_nick=u.get("telegram_nick") if isinstance(u, dict) else None,
+        role=u.get("role") if isinstance(u, dict) else None,
+    )
+    if not is_adm and (not isinstance(u, dict) or not bool(u.get("is_verified"))):
+        return None, u, False
+    sess_tok = create_auth_token(uid, token_type="session", ttl_seconds=_SESSION_TTL_SECONDS)
+    return sess_tok, u, True
+
+
+class AuthCodeExchangeRequest(BaseModel):
+    code: str
+
+
+@app.get("/auth")
+def auth_consume_one_time_token(request: Request, token: str = ""):
+    """Обменивает одноразовый крипто-токен от Telegram-бота на долгую HttpOnly сессию и редиректит на чистый URL /."""
+    clean_tok = (token or "").strip()
+    if not clean_tok:
+        return RedirectResponse(url="/?auth_error=missing", status_code=302, headers={"Cache-Control": "no-store"})
+
+    uid = consume_one_time_auth_token(clean_tok)
+    if not uid or uid <= 0 or uid == 12345:
+        return RedirectResponse(url="/?auth_error=expired", status_code=302, headers={"Cache-Control": "no-store"})
+
+    sess_tok, _, allowed = _issue_verified_browser_session(uid)
+    if not allowed:
+        return RedirectResponse(url="/?auth_error=unverified", status_code=302, headers={"Cache-Control": "no-store"})
+    if not sess_tok:
+        return RedirectResponse(url="/?auth_error=server", status_code=302, headers={"Cache-Control": "no-store"})
+
+    resp = RedirectResponse(url="/", status_code=302, headers={"Cache-Control": "no-store"})
+    _set_session_cookie(resp, request, sess_tok)
+    return resp
+
+
+@app.post("/api/auth/exchange-code")
+def api_exchange_short_login_code(req: AuthCodeExchangeRequest, request: Request, response: Response):
+    """Обменивает короткий код (или вставленную одноразовую ссылку) от бота на 180-дневную сессию (удобно для iOS PWA)."""
+    _enforce_ip_rate_limit("auth_code", request, limit=12, window_sec=300.0)
+    raw = (req.code or "").strip()
+    if not raw or len(raw) > 512:
+        raise HTTPException(status_code=400, detail="Введите код входа из Telegram-бота")
+
+    uid: Optional[int] = None
+    if "token=" in raw or len(raw) >= 24:
+        cand_tok = raw
+        if "token=" in raw:
+            try:
+                from urllib.parse import urlparse, parse_qs
+                cand_tok = (parse_qs(urlparse(raw).query).get("token") or [""])[0].strip()
+            except Exception:
+                cand_tok = ""
+        if cand_tok:
+            uid = consume_one_time_auth_token(cand_tok)
+    if not uid:
+        uid = consume_short_login_code(raw)
+
+    if not uid or uid <= 0 or uid == 12345:
+        raise HTTPException(status_code=401, detail="Неверный или просроченный код. Запросите /web в боте.")
+
+    sess_tok, u, allowed = _issue_verified_browser_session(uid)
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Аккаунт ещё не прошёл проверку доступа")
+    if not sess_tok:
+        raise HTTPException(status_code=500, detail="Не удалось создать сессию")
+
+    _set_session_cookie(response, request, sess_tok)
+    response.headers["Cache-Control"] = "no-store"
+    eff_class = (
+        normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME)
+        if isinstance(u, dict) and u.get("class_name")
+        else DEFAULT_CLASS_NAME
+    )
+    return {
+        "status": "ok",
+        "authenticated": True,
+        "user_id": uid,
+        "role": (u.get("role") if isinstance(u, dict) else None) or "student",
+        "is_verified": True,
+        "class_name": eff_class,
+        "full_name": u.get("full_name") if isinstance(u, dict) else None,
+        "telegram_nick": u.get("telegram_nick") if isinstance(u, dict) else None,
+        "has_phone": bool(isinstance(u, dict) and u.get("has_phone")),
+        "media_token": _create_media_token(uid),
+        "session_token": sess_tok,
+    }
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request):
+    """Завершает серверную веб-сессию и очищает cookie hw_session."""
+    sess_tok = _extract_session_token_from_request(request)
+    if sess_tok:
+        revoke_auth_token(sess_tok)
+    resp = JSONResponse(content={"status": "ok"}, headers={"Cache-Control": "no-store"})
+    resp.delete_cookie("hw_session", path="/")
+    return resp
+
+
+@app.get("/api/classes")
+def api_get_available_classes():
+    """Возвращает динамический список доступных классов (из school_roster, users и базового конфига)."""
+    classes = get_available_classes()
+    return {
+        "status": "ok",
+        "classes": classes,
+        "phone_verification_enabled": is_phone_hash_configured(),
+    }
+
+
 @app.get("/api/tasks")
-def get_tasks(request: Request, user_id: int = 0, include_completed: bool = False):
-    results = get_tasks_with_details(user_id, include_completed=include_completed)
+def get_tasks(request: Request, user_id: int = 0, class_name: Optional[str] = None, include_completed: bool = False):
+    uid, u_row, eff_class, _ = _resolve_verified_actor_and_class(request, user_id, requested_class=class_name)
+    results = get_tasks_with_details(uid, class_name=eff_class, include_completed=include_completed)
     if not results and is_feed_temporarily_unavailable():
         raise HTTPException(
             status_code=503,
             detail="База данных просыпается, повторите через секунду",
             headers={"Retry-After": "2"},
         )
-    if include_completed and user_id and int(user_id) > 0 and int(user_id) != 12345:
-        read_map = _get_user_read_map(int(user_id))
+    if include_completed and uid > 0 and uid != 12345:
+        read_map = _get_user_read_map(uid)
         enriched = []
         for t in results:
             tc = dict(t)
@@ -1045,6 +1348,7 @@ def get_tasks(request: Request, user_id: int = 0, include_completed: bool = Fals
     headers = {
         "ETag": etag,
         "Cache-Control": "no-cache, must-revalidate",
+        "Vary": "Cookie, X-Telegram-Init-Data",
     }
     if _etag_matches(request, etag):
         return Response(status_code=304, headers=headers)
@@ -1274,7 +1578,37 @@ def _resolve_material_payload(material_id: int) -> Dict[str, Any]:
 
 @app.get("/api/materials/{material_id}/download")
 @app.get("/api/materials/{material_id}")
-def download_material(material_id: int, request: Request):
+def download_material(material_id: int, request: Request, mt: Optional[str] = None):
+    # Поддержка auth через X-Telegram-Init-Data, HttpOnly hw_session ИЛИ подписанный ?mt= для <img>/<a> в WebView
+    mat = get_material_by_id(material_id)
+    if not mat:
+        raise HTTPException(status_code=404, detail="Material not found")
+
+    uid = 0
+    mt_uid = _verify_media_token(mt) if mt else None
+    if mt_uid:
+        uid = mt_uid
+    else:
+        uid, _ = _resolve_authenticated_uid(request, require_positive=True)
+
+    u = get_user(uid)
+    is_adm = is_admin_identity(
+        user_id=uid,
+        telegram_nick=u.get("telegram_nick") if isinstance(u, dict) else None,
+        role=u.get("role") if isinstance(u, dict) else None,
+    )
+    if not is_adm:
+        if not isinstance(u, dict) or not bool(u.get("is_verified")):
+            raise HTTPException(status_code=403, detail="verification_required")
+        t_id = int(mat.get("task_id") or 0)
+        if t_id > 0:
+            t_row = get_task_by_id(t_id)
+            if t_row:
+                t_cls = normalize_class_name(t_row.get("class_name"), default=DEFAULT_CLASS_NAME)
+                u_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME)
+                if t_cls and u_cls and t_cls != u_cls:
+                    raise HTTPException(status_code=403, detail="Нет доступа к материалам другого класса")
+
     resolved = _resolve_material_payload(material_id)
     if "redirect_url" in resolved:
         return RedirectResponse(url=resolved["redirect_url"], status_code=302)
@@ -1394,9 +1728,16 @@ async def _send_telegram_message(chat_id: int, text: str, parse_mode: str = "HTM
 async def send_material_to_chat(material_id: int, req: SendToChatRequest, request: Request):
     """Отправляет файл или фото напрямую в личный чат пользователя в Telegram через бота."""
     _enforce_ip_rate_limit("send_chat", request, limit=25, window_sec=300.0)
-    uid = _assert_actor_matches_header(request, req.user_id, require_positive=False)
-    if uid <= 0 or uid == 12345:
-        return {"sent": False, "reason": "guest"}
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, req.user_id)
+    if not is_adm:
+        mat = await asyncio.to_thread(get_material_by_id, material_id)
+        if not mat:
+            raise HTTPException(status_code=404, detail="Material not found")
+        t_id = int(mat.get("task_id") or 0)
+        if t_id > 0:
+            t_row = await asyncio.to_thread(get_task_by_id, t_id)
+            if t_row and normalize_class_name(t_row.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+                raise HTTPException(status_code=403, detail="Нет доступа к материалам другого класса")
 
     bot_token = (os.getenv("BOT_TOKEN") or "").strip()
     if not bot_token:
@@ -1409,7 +1750,7 @@ async def send_material_to_chat(material_id: int, req: SendToChatRequest, reques
         if "redirect_url" in resolved:
             resp = await client.post(
                 f"{api_base}/sendMessage",
-                json={"chat_id": req.user_id, "text": f"🔗 {resolved['redirect_url']}"},
+                json={"chat_id": uid, "text": f"🔗 {resolved['redirect_url']}"},
             )
             data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
             if resp.status_code == 200 and data.get("ok"):
@@ -1425,7 +1766,7 @@ async def send_material_to_chat(material_id: int, req: SendToChatRequest, reques
         if is_photo:
             resp = await client.post(
                 f"{api_base}/sendPhoto",
-                data={"chat_id": str(req.user_id), "caption": f"🖼 {filename}"[:1024]},
+                data={"chat_id": str(uid), "caption": f"🖼 {filename}"[:1024]},
                 files={"photo": (filename, content, base_mime)},
             )
             data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
@@ -1438,7 +1779,7 @@ async def send_material_to_chat(material_id: int, req: SendToChatRequest, reques
         # Документы или фолбэк (если Telegram отклонил размер/пропорции как фото)
         resp = await client.post(
             f"{api_base}/sendDocument",
-            data={"chat_id": str(req.user_id), "caption": f"📎 {filename}"[:1024]},
+            data={"chat_id": str(uid), "caption": f"📎 {filename}"[:1024]},
             files={"document": (filename, content, base_mime)},
         )
         data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
@@ -1455,17 +1796,29 @@ class TaskDone(BaseModel):
 
 @app.post('/api/done')
 def mark_done(data: TaskDone, request: Request):
-    uid = _assert_actor_matches_header(request, data.user_id, require_positive=True)
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, data.user_id)
     if data.task_id <= 0:
         raise HTTPException(status_code=400, detail="Invalid task_id")
+    if not is_adm:
+        t = get_task_by_id(data.task_id)
+        if not t:
+            raise HTTPException(status_code=404, detail="Задание не найдено")
+        if normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+            raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
     mark_task_done(data.task_id, uid)
     return {'status': 'ok'}
 
 @app.post('/api/undone')
 def unmark_done(data: TaskDone, request: Request):
-    uid = _assert_actor_matches_header(request, data.user_id, require_positive=True)
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, data.user_id)
     if data.task_id <= 0:
         raise HTTPException(status_code=400, detail="Invalid task_id")
+    if not is_adm:
+        t = get_task_by_id(data.task_id)
+        if not t:
+            raise HTTPException(status_code=404, detail="Задание не найдено")
+        if normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+            raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
     unmark_task_done(data.task_id, uid)
     return {'status': 'ok'}
 
@@ -1474,26 +1827,30 @@ class TaskCreate(BaseModel):
     subject: str = Field(..., max_length=50)
     description: str = Field(..., max_length=1500)
     due_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    class_name: Optional[str] = Field(default=None, max_length=48)
     telegram_nick: Optional[str] = Field(default=None, max_length=64)
     full_name: Optional[str] = Field(default=None, max_length=120)
 
 @app.post('/api/tasks')
 def create_task(data: TaskCreate, request: Request):
     _enforce_ip_rate_limit("write", request, limit=40, window_sec=300.0)
-    uid = _assert_actor_matches_header(request, data.user_id, require_positive=True)
+    uid, u_row, eff_class, _ = _resolve_verified_actor_and_class(request, data.user_id, requested_class=data.class_name)
     subject = data.subject.strip()
     description = data.description.strip()
     if not subject or not description:
         raise HTTPException(status_code=400, detail="Предмет и описание не могут быть пустыми")
+    safe_nick = (u_row.get("telegram_nick") if isinstance(u_row, dict) else None)
+    safe_name = (u_row.get("full_name") if isinstance(u_row, dict) else None) or ((data.full_name or "").strip()[:120] or None)
     task_id = add_task(
         user_id=uid,
         subject=subject,
         description=description,
         due_date=data.due_date,
-        telegram_nick=data.telegram_nick,
-        full_name=data.full_name
+        class_name=eff_class,
+        telegram_nick=safe_nick,
+        full_name=safe_name
     )
-    return {"status": "ok", "task_id": task_id}
+    return {"status": "ok", "task_id": task_id, "class_name": eff_class}
 
 class TaskUpdate(BaseModel):
     user_id: int
@@ -1508,11 +1865,14 @@ def edit_task(task_id: int, data: TaskUpdate, request: Request):
     _enforce_ip_rate_limit("write", request, limit=60, window_sec=300.0)
     if task_id <= 0:
         raise HTTPException(status_code=400, detail="Invalid task_id")
-    uid = _assert_actor_matches_header(request, data.user_id, require_positive=True)
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, data.user_id)
     subject = data.subject.strip()
     description = data.description.strip()
     if not subject or not description:
         raise HTTPException(status_code=400, detail="Предмет и описание не могут быть пустыми")
+    t = get_task_by_id(task_id)
+    if t and not is_adm and normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+        raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
     success, msg = update_task(task_id, subject, description, data.due_date, uid, data.editor_name)
     if not success:
         raise HTTPException(status_code=403, detail=msg)
@@ -1528,7 +1888,10 @@ def remove_task(task_id: int, request: Request, user_id: Optional[int] = None, d
     if task_id <= 0:
         raise HTTPException(status_code=400, detail="Invalid task_id")
     effective_user_id = user_id if (user_id is not None and user_id > 0) else (data.user_id if data else None)
-    uid = _assert_actor_matches_header(request, effective_user_id, require_positive=True)
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, effective_user_id)
+    t = get_task_by_id(task_id)
+    if t and not is_adm and normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+        raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
     success, msg = delete_task(task_id, uid)
     if not success:
         raise HTTPException(status_code=403, detail=msg)
@@ -1552,7 +1915,13 @@ async def remove_material(material_id: int, request: Request, user_id: Optional[
         except Exception:
             pass
 
-    uid = _assert_actor_matches_header(request, eff_uid, require_positive=True)
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, eff_uid)
+    if not is_adm:
+        mat = get_material_by_id(material_id)
+        if mat and mat.get("task_id"):
+            t = get_task_by_id(int(mat["task_id"]))
+            if t and normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+                raise HTTPException(status_code=403, detail="Нет доступа к материалам другого класса")
     if not delete_material(material_id, user_id=uid):
         raise HTTPException(status_code=403, detail="Недостаточно прав для удаления материала")
 
@@ -1586,11 +1955,11 @@ class BatchLinksRequest(BaseModel):
 @app.post("/api/materials/link")
 def add_link_material(req: LinkMaterialRequest, request: Request):
     _enforce_ip_rate_limit("write", request, limit=60, window_sec=300.0)
-    uid = _assert_actor_matches_header(request, req.user_id, require_positive=True)
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, req.user_id)
     task = get_task_by_id(req.task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Задание не найдено")
-    _authorize_task_edit_access(task, uid)
+    _authorize_task_edit_access(task, uid, user_class=eff_class, is_admin=is_adm)
 
     url = _validate_safe_external_url(req.url, auto_https=True, raise_on_error=True)
     title = (req.title or "").replace("::", " ").replace("\r", " ").replace("\n", " ").strip()[:200]
@@ -1601,11 +1970,11 @@ def add_link_material(req: LinkMaterialRequest, request: Request):
 @app.post("/api/materials/links")
 def add_batch_links(req: BatchLinksRequest, request: Request):
     _enforce_ip_rate_limit("write", request, limit=60, window_sec=300.0)
-    uid = _assert_actor_matches_header(request, req.user_id, require_positive=True)
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, req.user_id)
     task = get_task_by_id(req.task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Задание не найдено")
-    _authorize_task_edit_access(task, uid)
+    _authorize_task_edit_access(task, uid, user_class=eff_class, is_admin=is_adm)
 
     if len(req.links) > 15:
         raise HTTPException(status_code=400, detail="Максимум 15 ссылок за один запрос")
@@ -1700,9 +2069,7 @@ class CommentReadRequest(BaseModel):
 @app.get("/api/comments/read-state")
 def api_get_comment_read_state(request: Request, user_id: int = 0):
     """Возвращает сохранённые на сервере счётчики прочитанных комментариев (синхронизация TG/Web/PWA)."""
-    uid = _assert_actor_matches_header(request, user_id, require_positive=False)
-    if uid <= 0 or uid == 12345:
-        return {"status": "ok", "read_map": {}}
+    uid, _, _, _ = _resolve_verified_actor_and_class(request, user_id)
     rmap = _get_user_read_map(uid)
     return {"status": "ok", "read_map": {str(k): v for k, v in rmap.items()}}
 
@@ -1710,8 +2077,8 @@ def api_get_comment_read_state(request: Request, user_id: int = 0):
 @app.post("/api/comments/read")
 async def api_mark_comment_read(req: CommentReadRequest, request: Request):
     """Сохраняет факт прочтения обсуждения задания на сервере и в Supabase."""
-    uid = _assert_actor_matches_header(request, req.user_id, require_positive=False)
-    if uid <= 0 or uid == 12345 or int(req.task_id) <= 0:
+    uid, _, _, _ = _resolve_verified_actor_and_class(request, req.user_id)
+    if int(req.task_id) <= 0:
         return {"status": "ok", "saved": False}
     rmap = _set_user_task_read(uid, req.task_id, req.seen_count)
     await asyncio.to_thread(_persist_read_state_sync)
@@ -1726,9 +2093,16 @@ class CommentCreate(BaseModel):
     author_nick: Optional[str] = Field(default=None, max_length=64)
 
 @app.get("/api/tasks/{task_id}/comments")
-def api_get_task_comments(task_id: int):
+def api_get_task_comments(task_id: int, request: Request, user_id: int = 0):
     if task_id <= 0:
         return {"status": "ok", "comments": []}
+    _, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, user_id)
+    if not is_adm:
+        t = get_task_by_id(task_id)
+        if not t:
+            raise HTTPException(status_code=404, detail="Задание не найдено")
+        if normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+            raise HTTPException(status_code=403, detail="Нет доступа к обсуждению другого класса")
     comments = get_task_comments(task_id)
     return {"status": "ok", "comments": comments}
 
@@ -1737,7 +2111,7 @@ async def api_add_task_comment(task_id: int, data: CommentCreate, request: Reque
     _enforce_ip_rate_limit("write", request, limit=40, window_sec=300.0)
     if task_id <= 0:
         raise HTTPException(status_code=400, detail="Invalid task_id")
-    uid = _assert_actor_matches_header(request, data.user_id, require_positive=True)
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, data.user_id)
     txt = (data.text or "").strip()
     if not txt:
         raise HTTPException(status_code=400, detail="Comment text cannot be empty")
@@ -1747,6 +2121,8 @@ async def api_add_task_comment(task_id: int, data: CommentCreate, request: Reque
     task = await asyncio.to_thread(get_task_by_id, task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Задание не найдено")
+    if not is_adm and normalize_class_name(task.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+        raise HTTPException(status_code=403, detail="Нет доступа к обсуждению другого класса")
 
     created = await asyncio.to_thread(
         add_task_comment,
@@ -1768,7 +2144,7 @@ async def api_add_task_comment(task_id: int, data: CommentCreate, request: Reque
 @app.post("/api/comments/{comment_id}/delete")
 def api_delete_task_comment(comment_id: int, request: Request, user_id: int = 0):
     _enforce_ip_rate_limit("write", request, limit=60, window_sec=300.0)
-    uid = _assert_actor_matches_header(request, user_id, require_positive=True)
+    uid, _, _, _ = _resolve_verified_actor_and_class(request, user_id)
     if comment_id <= 0:
         raise HTTPException(status_code=400, detail="Invalid comment_id")
     success = delete_task_comment(comment_id, user_id=uid)
@@ -1799,27 +2175,138 @@ def _is_admin_user(user_id: int = 0, admin_secret: Optional[str] = None) -> bool
 
 
 class UserSync(BaseModel):
-    user_id: int
+    user_id: int = 0
     telegram_nick: Optional[str] = Field(default=None, max_length=64)
     full_name: Optional[str] = Field(default=None, max_length=120)
 
 
-@app.post('/api/user/sync')
-def sync_user(data: UserSync, request: Request):
-    _enforce_ip_rate_limit("sync", request, limit=60, window_sec=60.0)
-    uid = _assert_actor_matches_header(request, data.user_id, require_positive=False)
-    if uid <= 0 or uid == 12345:
-        return {"status": "ok", "role": "student"}
+class WebAppContactVerifyRequest(BaseModel):
+    contact_response: str = Field(..., max_length=4096)
+    bind_only: bool = False
 
-    verified_tg = _has_verified_tg_header(request, uid)
-    clean_nick = (data.telegram_nick or "").strip()[:64] or None
-    if clean_nick and clean_nick.lower() in ("@ученик_10а", "@ник"):
-        clean_nick = None
+
+class AccessRequestPayload(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    requested_class: str = Field(..., min_length=1, max_length=48)
+
+
+async def _send_telegram_message_with_markup(
+    chat_id: int,
+    text: str,
+    reply_markup: Optional[Dict[str, Any]] = None,
+) -> bool:
+    bot_token = (os.getenv("BOT_TOKEN") or "").strip()
+    if not bot_token or not chat_id or chat_id <= 0 or chat_id == 12345:
+        return False
+    payload: Dict[str, Any] = {
+        "chat_id": int(chat_id),
+        "text": text[:4000],
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            resp = await client.post(
+                f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                json=payload,
+            )
+            return resp.status_code == 200
+    except Exception:
+        return False
+
+
+async def _notify_access_request_reviewers(req_row: Dict[str, Any]) -> int:
+    """Отправляет заявку старостам (role='moderator') нужного класса или главным админам из ADMIN_IDS."""
+    req_id = int(req_row.get("id") or 0)
+    uid = int(req_row.get("telegram_id") or 0)
+    req_cls = normalize_class_name(req_row.get("requested_class"), default=DEFAULT_CLASS_NAME)
+    f_name = html.escape(str(req_row.get("full_name") or f"Ученик #{uid}"))
+    raw_nick = str(req_row.get("telegram_nick") or "").strip().lstrip("@")
+    nick_str = f" (@{html.escape(raw_nick)})" if raw_nick else ""
+
+    mods = await asyncio.to_thread(get_class_moderators, req_cls)
+    target_ids: List[int] = [int(m["id"]) for m in (mods or []) if m.get("id")]
+    route_note = "старосте/модератору класса" if target_ids else "администратору"
+    if not target_ids:
+        target_ids = sorted(int(aid) for aid in get_admin_ids() if aid)
+
+    msg_text = (
+        f"🆕 <b>Заявка на доступ в класс {html.escape(req_cls)}</b>\n\n"
+        f"👤 Имя: <b>{f_name}</b>{nick_str}\n"
+        f"🆔 Telegram ID: <code>{uid}</code>\n"
+        f"🏫 Класс: <b>{html.escape(req_cls)}</b>\n\n"
+        f"<i>Телефон не совпал с базой школы (или ещё не загружен). Проверьте ученика и откройте доступ:</i>"
+    )
+    markup = {
+        "inline_keyboard": [[
+            {"text": "✅ Одобрить", "callback_data": f"req_approve:{req_id}"},
+            {"text": "❌ Отклонить", "callback_data": f"req_reject:{req_id}"},
+        ]]
+    }
+    sent = 0
+    for tid in target_ids:
+        if await _send_telegram_message_with_markup(tid, msg_text, reply_markup=markup):
+            sent += 1
+    logger.info(f"Sent access request #{req_id} ({req_cls}) to {sent} recipient(s) ({route_note})")
+    return sent
+
+
+@app.post('/api/user/sync')
+def sync_user(data: UserSync, request: Request, response: Response):
+    _enforce_ip_rate_limit("sync", request, limit=60, window_sec=60.0)
+    uid, auth_src = _resolve_authenticated_uid(request, data.user_id, require_positive=False)
+    avail_classes = get_available_classes()
+
+    if uid <= 0 or uid == 12345 or auth_src == "anonymous":
+        return {
+            "status": "ok",
+            "authenticated": False,
+            "user_id": 0,
+            "role": "student",
+            "is_verified": False,
+            "class_name": None,
+            "has_phone": False,
+            "pending_request": None,
+            "available_classes": avail_classes,
+            "media_token": "",
+        }
+
+    # Скользящее продление запомненного устройства (180 дней) при активном входе по Web/PWA сессии
+    if auth_src == "session":
+        sess_tok = _extract_session_token_from_request(request)
+        if sess_tok:
+            extend_auth_session(sess_tok, ttl_seconds=_SESSION_TTL_SECONDS)
+            if request.cookies.get("hw_session"):
+                _set_session_cookie(response, request, sess_tok)
+
+    verified_tg = (auth_src == "tg_webapp")
+    clean_nick = None
     clean_name = (data.full_name or "").strip()[:120] or None
     if clean_name == "Ученик":
         clean_name = None
 
-    # Запрещаем повышение прав путём подмены admin-ника по неавторизованному HTTP-запросу
+    if verified_tg:
+        init_map = _verify_tg_signed_payload(request.headers.get("x-telegram-init-data"), max_age_sec=86400) or {}
+        tg_user_obj = {}
+        try:
+            tg_user_obj = json.loads(init_map.get("user") or "{}")
+        except Exception:
+            tg_user_obj = {}
+        if isinstance(tg_user_obj, dict):
+            signed_uname = str(tg_user_obj.get("username") or "").strip().lstrip("@")
+            if signed_uname:
+                clean_nick = f"@{signed_uname}"[:64]
+            signed_fn = f"{tg_user_obj.get('first_name') or ''} {tg_user_obj.get('last_name') or ''}".strip()[:120]
+            if signed_fn:
+                clean_name = signed_fn
+    else:
+        req_nick = (data.telegram_nick or "").strip()[:64] or None
+        if req_nick and req_nick.lower() not in ("@ученик_10а", "@ученик", "@ник"):
+            clean_nick = req_nick
+
+    # Запрещаем повышение прав путём подмены admin-ника вне подписанного Telegram initData
     if clean_nick and not verified_tg and is_admin_identity(telegram_nick=clean_nick) and not is_admin_identity(user_id=uid):
         clean_nick = None
 
@@ -1834,38 +2321,186 @@ def sync_user(data: UserSync, request: Request):
         if existing_name:
             clean_name = existing_name
 
-    if verified_tg:
-        effective_role = resolve_effective_role(
-            user_id=uid,
-            telegram_nick=clean_nick or existing_nick,
-            existing_role=existing_role,
-        )
-    else:
-        trusted_existing_role = (
-            existing_role
-            if (existing_role == "admin" and is_admin_identity(user_id=uid, telegram_nick=existing_nick))
-            else "student"
-        )
-        effective_role = resolve_effective_role(
-            user_id=uid,
-            telegram_nick=existing_nick if trusted_existing_role == "admin" else None,
-            existing_role=trusted_existing_role,
-        )
-
-    if existing and (
-        (not clean_nick or existing_nick == clean_nick)
-        and (not clean_name or existing_name == clean_name)
-        and existing_role == effective_role
-    ):
-        return {"status": "ok", "role": effective_role}
-
-    upsert_user(
-        uid,
-        telegram_nick=clean_nick,
-        full_name=clean_name,
-        role=effective_role,
+    effective_role = resolve_effective_role(
+        user_id=uid,
+        telegram_nick=clean_nick or existing_nick,
+        existing_role=existing_role,
     )
-    return {"status": "ok", "role": effective_role}
+
+    is_adm = is_admin_identity(user_id=uid, telegram_nick=clean_nick or existing_nick, role=effective_role)
+    needs_upsert = (
+        not existing
+        or (clean_nick and existing_nick != clean_nick)
+        or (clean_name and existing_name != clean_name)
+        or existing_role != effective_role
+    )
+    if needs_upsert:
+        upsert_user(
+            uid,
+            telegram_nick=clean_nick,
+            full_name=clean_name,
+            role=effective_role,
+            is_verified=True if is_adm else None,
+        )
+        existing = get_user(uid) or existing
+
+    is_verified = bool(is_adm or (isinstance(existing, dict) and existing.get("is_verified")))
+    eff_class = (
+        normalize_class_name(existing.get("class_name"), default=DEFAULT_CLASS_NAME)
+        if isinstance(existing, dict) and existing.get("class_name")
+        else DEFAULT_CLASS_NAME
+    )
+    has_phone = bool(isinstance(existing, dict) and existing.get("has_phone"))
+    pending_req = None if is_verified else get_pending_access_request(uid)
+    media_tok = _create_media_token(uid) if is_verified else ""
+    resolved_name = (existing.get("full_name") if isinstance(existing, dict) else None) or clean_name
+    resolved_nick = (existing.get("telegram_nick") if isinstance(existing, dict) else None) or clean_nick
+
+    return {
+        "status": "ok",
+        "authenticated": True,
+        "auth_source": auth_src,
+        "user_id": uid,
+        "role": effective_role,
+        "full_name": resolved_name,
+        "telegram_nick": resolved_nick,
+        "is_verified": is_verified,
+        "class_name": eff_class if is_verified else None,
+        "has_phone": has_phone,
+        "pending_request": {
+            "id": pending_req.get("id"),
+            "requested_class": pending_req.get("requested_class"),
+            "full_name": pending_req.get("full_name"),
+            "status": pending_req.get("status"),
+        } if pending_req else None,
+        "available_classes": avail_classes,
+        "media_token": media_tok,
+        "phone_verification_enabled": is_phone_hash_configured(),
+    }
+
+
+@app.post("/api/auth/verify-webapp-contact")
+def api_verify_webapp_contact(req: WebAppContactVerifyRequest, request: Request):
+    """Проверяет подписанный контакт из Telegram.WebApp.requestContact() и верифицирует ученика по HMAC-SHA256."""
+    _enforce_ip_rate_limit("verify_contact", request, limit=40, window_sec=300.0)
+    uid, auth_src = _resolve_authenticated_uid(request, require_positive=True)
+    if auth_src != "tg_webapp":
+        raise HTTPException(status_code=403, detail="Подтверждение контакта через WebApp доступно только внутри Telegram")
+
+    if not is_phone_hash_configured():
+        raise HTTPException(status_code=503, detail="Сервис проверки телефонов настраивается администратором (нет PHONE_HASH_SECRET)")
+
+    data_map = _verify_tg_signed_payload(req.contact_response, max_age_sec=900)
+    if not data_map or "contact" not in data_map:
+        raise HTTPException(status_code=403, detail="Недействительная подпись контакта Telegram")
+
+    try:
+        contact_obj = json.loads(data_map["contact"])
+    except Exception:
+        raise HTTPException(status_code=400, detail="Некорректный формат контакта")
+
+    contact_uid = int(contact_obj.get("user_id") or 0)
+    if contact_uid <= 0 or contact_uid != uid:
+        raise HTTPException(status_code=403, detail="Можно привязать только собственный номер Telegram")
+
+    raw_phone = contact_obj.get("phone_number") or ""
+    try:
+        p_hash = hash_phone(raw_phone)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Неверный формат номера телефона")
+    finally:
+        raw_phone = ""
+
+    init_map = _verify_tg_signed_payload(request.headers.get("x-telegram-init-data"), max_age_sec=86400) or {}
+    tg_user_info = {}
+    try:
+        tg_user_info = json.loads(init_map.get("user") or "{}")
+    except Exception:
+        tg_user_info = {}
+
+    tg_nick = f"@{tg_user_info['username']}" if tg_user_info.get("username") else None
+    tg_name = f"{contact_obj.get('first_name') or tg_user_info.get('first_name') or ''} {contact_obj.get('last_name') or tg_user_info.get('last_name') or ''}".strip() or None
+
+    res = verify_user_by_phone_hash(
+        uid,
+        p_hash,
+        telegram_nick=tg_nick,
+        full_name=tg_name,
+        bind_only=bool(req.bind_only),
+    )
+    status = res.get("status")
+    if status in ("verified", "bound"):
+        return {
+            "status": "ok",
+            "result": status,
+            "is_verified": True,
+            "class_name": res.get("class_name") or DEFAULT_CLASS_NAME,
+            "has_phone": True,
+            "media_token": _create_media_token(uid),
+        }
+    if status == "already_claimed":
+        raise HTTPException(status_code=409, detail=res.get("detail") or "Этот номер уже привязан к другому аккаунту")
+    if status == "not_found":
+        return {"status": "not_found", "is_verified": False, "has_phone": False}
+    raise HTTPException(status_code=500, detail=res.get("detail") or "Ошибка проверки номера")
+
+
+@app.post("/api/auth/request-access")
+async def api_request_class_access(req: AccessRequestPayload, request: Request):
+    """Сохраняет заявку в access_requests (если номера нет в базе) и уведомляет старосту класса или админа."""
+    _enforce_ip_rate_limit("access_request", request, limit=30, window_sec=300.0)
+    uid, auth_src = _resolve_authenticated_uid(request, require_positive=True)
+    if uid <= 0 or uid == 12345:
+        raise HTTPException(status_code=401, detail="Авторизуйтесь через Telegram")
+
+    existing = get_user(uid)
+    if isinstance(existing, dict) and existing.get("is_verified"):
+        return {
+            "status": "already_verified",
+            "is_verified": True,
+            "class_name": existing.get("class_name") or DEFAULT_CLASS_NAME,
+        }
+
+    cls_norm = normalize_class_name(req.requested_class)
+    if not cls_norm:
+        raise HTTPException(status_code=400, detail="Выберите корректный класс")
+
+    clean_name = re.sub(r"\s+", " ", (req.full_name or "").strip())[:120]
+    if len(clean_name) < 3:
+        raise HTTPException(status_code=400, detail="Введите настоящее имя и фамилию")
+
+    tg_nick = existing.get("telegram_nick") if isinstance(existing, dict) else None
+    if auth_src == "tg_webapp":
+        init_map = _verify_tg_signed_payload(request.headers.get("x-telegram-init-data"), max_age_sec=86400) or {}
+        try:
+            u_info = json.loads(init_map.get("user") or "{}")
+            if u_info.get("username"):
+                tg_nick = f"@{u_info['username']}"
+        except Exception:
+            pass
+
+    created = await asyncio.to_thread(
+        create_access_request,
+        uid,
+        clean_name,
+        cls_norm,
+        telegram_nick=tg_nick,
+    )
+    if not created.get("created"):
+        raise HTTPException(status_code=400, detail=created.get("detail") or "Не удалось создать заявку")
+
+    req_row = created["request"]
+    asyncio.create_task(_notify_access_request_reviewers(req_row))
+    return {
+        "status": "ok",
+        "is_verified": False,
+        "pending_request": {
+            "id": req_row.get("id"),
+            "requested_class": req_row.get("requested_class"),
+            "full_name": req_row.get("full_name"),
+            "status": req_row.get("status"),
+        },
+    }
 
 @app.post("/api/upload")
 async def upload_photos(
@@ -1876,13 +2511,13 @@ async def upload_photos(
     photo: Optional[UploadFile] = File(None)
 ):
     _enforce_ip_rate_limit("upload", request, limit=25, window_sec=300.0)
-    uid = _assert_actor_matches_header(request, user_id, require_positive=True)
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, user_id)
     if task_id <= 0:
         raise HTTPException(status_code=400, detail="Invalid task_id")
     task = await asyncio.to_thread(get_task_by_id, task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Задание не найдено")
-    _authorize_task_edit_access(task, uid)
+    _authorize_task_edit_access(task, uid, user_class=eff_class, is_admin=is_adm)
 
     try:
         os.makedirs(_uploads_dir, exist_ok=True)
@@ -1963,13 +2598,13 @@ async def upload_files(
 ):
     """Загружает документы, презентации, архивы и файлы кода к домашнему заданию."""
     _enforce_ip_rate_limit("upload", request, limit=25, window_sec=300.0)
-    uid = _assert_actor_matches_header(request, user_id, require_positive=True)
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, user_id)
     if task_id <= 0:
         raise HTTPException(status_code=400, detail="Invalid task_id")
     task = await asyncio.to_thread(get_task_by_id, task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Задание не найдено")
-    _authorize_task_edit_access(task, uid)
+    _authorize_task_edit_access(task, uid, user_class=eff_class, is_admin=is_adm)
 
     try:
         os.makedirs(_uploads_dir, exist_ok=True)
@@ -2067,13 +2702,13 @@ class NotifPrefsRequest(BaseModel):
     custom_times: Optional[List[str]] = None
 
 @app.get("/api/notifications/prefs")
-def get_user_notification_prefs(request: Request, user_id: int):
-    uid = _assert_actor_matches_header(request, user_id, require_positive=True)
+def get_user_notification_prefs(request: Request, user_id: int = 0):
+    uid, _, _, _ = _resolve_verified_actor_and_class(request, user_id)
     return get_notification_prefs(uid)
 
 @app.post("/api/notifications/prefs")
 def update_user_notification_prefs(payload: NotifPrefsRequest, request: Request):
-    uid = _assert_actor_matches_header(request, payload.user_id, require_positive=True)
+    uid, _, _, _ = _resolve_verified_actor_and_class(request, payload.user_id)
     success = upsert_notification_prefs(
         uid,
         notify_08=payload.notify_08,
@@ -2092,11 +2727,12 @@ def update_user_notification_prefs(payload: NotifPrefsRequest, request: Request)
     return {"status": "ok" if success else "error", "prefs": prefs}
 
 @app.get("/api/leaderboard")
-def api_get_leaderboard(class_name: str = "10-А", refresh: bool = False):
+def api_get_leaderboard(request: Request, user_id: int = 0, class_name: Optional[str] = None, refresh: bool = False):
+    _, _, eff_class, _ = _resolve_verified_actor_and_class(request, user_id, requested_class=class_name)
     return {
         "status": "ok",
-        "class_name": class_name,
-        "leaderboard": get_leaderboard(class_name, force_refresh=refresh),
+        "class_name": eff_class,
+        "leaderboard": get_leaderboard(eff_class, force_refresh=refresh),
         "cache_interval_hours": 4
     }
 
@@ -2515,6 +3151,8 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
             "user_id": uid,
             "name": display_name,
             "nick": display_nick,
+            "class_name": db_u.get("class_name") or "",
+            "is_verified": bool(db_u.get("is_verified")),
             "platform": platform,
             "surfaces": surfaces_sorted,
             "segment": segment,
@@ -2658,10 +3296,10 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
 
     return {
         "ai_context": {
-            "app": "Homework Portal (10-А)",
+            "app": "Homework Portal (School Multi-Class)",
             "timezone": "Asia/Tashkent (UTC+5)",
             "note": (
-                "Class-only usage analytics across TG_APP (Mini App), TG_BOT (chat commands/callbacks), "
+                "School-wide class-isolated usage analytics across TG_APP (Mini App), TG_BOT (chat commands/callbacks), "
                 "Web, and PWA. Admin and test accounts are excluded from totals."
             ),
         },
@@ -2713,7 +3351,7 @@ def _format_analytics_ai_txt(dataset: Dict[str, Any]) -> str:
     surf_str = ", ".join(f"{k}: {surf.get(k, 0)} уч." for k in ("TG_APP", "TG_BOT", "Web", "PWA"))
 
     lines = [
-        "# Отчёт активности Homework Portal (10-А) для анализа ИИ",
+        "# Отчёт активности Homework Portal (Школа · все классы) для анализа ИИ",
         f"Сформировано: {s['generated_at']} (UTC+5)",
         f"Период событий: {s['period_start']} — {s['period_end']}",
         "",
@@ -3186,6 +3824,9 @@ def _check_user_eligibility(user_id: int, verified_tg: bool, now: float) -> Tupl
     user_row = get_user(int(user_id))
     is_admin = _is_admin_user(int(user_id))
 
+    if not is_admin and (not isinstance(user_row, dict) or not bool(user_row.get("is_verified"))):
+        return False, user_row, "Сначала подтвердите свой класс через бота @my_hw_manager_bot", 403
+
     if not verified_tg:
         if not user_row:
             return False, None, "Аккаунт не найден в классе — откройте приложение через бота @my_hw_manager_bot", 403
@@ -3263,7 +3904,7 @@ def _collect_feedback_dataset(db_users_by_id: Optional[Dict[int, Dict[str, Any]]
     _ensure_feedback_loaded()
     now = time.time()
     if db_users_by_id is None:
-        all_db = get_all_users("10-А") or []
+        all_db = get_all_users(class_name=None) or []
         db_users_by_id = {int(u["id"]): u for u in all_db if u.get("id")}
 
     with _FEEDBACK_LOCK:
@@ -3330,15 +3971,16 @@ class AdminFeedbackBlockRequest(BaseModel):
 
 
 @app.get("/api/feedback/status")
-def get_feedback_status(user_id: int = 0):
+def get_feedback_status(request: Request, user_id: int = 0):
     """Возвращает статус антиспам-лимитов пользователя и параметры валидации формы."""
     _ensure_feedback_loaded()
     now = time.time()
-    if not user_id or int(user_id) <= 0 or int(user_id) == 12345:
+    uid, _ = _resolve_authenticated_uid(request, user_id, require_positive=False)
+    if not uid or uid <= 0 or uid == 12345:
         return {
             "status": "ok",
             "eligible": False,
-            "reason": "Откройте приложение через бота @my_hw_manager_bot в Telegram, чтобы оставить отзыв",
+            "reason": "Войдите через бота @my_hw_manager_bot в Telegram, чтобы оставить отзыв",
             "quota": {
                 "cooldown_sec": FEEDBACK_COOLDOWN_SEC,
                 "cooldown_remaining": 0,
@@ -3351,7 +3993,7 @@ def get_feedback_status(user_id: int = 0):
             },
         }
 
-    quota = _compute_user_quota(int(user_id), now)
+    quota = _compute_user_quota(uid, now)
     eligible = not quota["blocked"]
     reason = "Отправка отзывов ограничена администратором" if quota["blocked"] else ""
     return {
@@ -3375,24 +4017,23 @@ def get_feedback_challenge(request: Request, user_id: int = 0):
         _bump_spam_blocked()
         raise HTTPException(status_code=429, detail=f"Слишком много запросов. Подождите {retry_ip} сек.")
 
-    if not user_id or int(user_id) <= 0 or int(user_id) == 12345:
-        raise HTTPException(status_code=401, detail="Авторизуйтесь через бота @my_hw_manager_bot в Telegram")
+    uid, _, _, _ = _resolve_verified_actor_and_class(request, user_id)
     with _FEEDBACK_LOCK:
-        if int(user_id) in (_FEEDBACK_STATE.get("blocked_users") or []):
+        if uid in (_FEEDBACK_STATE.get("blocked_users") or []):
             raise HTTPException(status_code=403, detail="Отправка отзывов ограничена администратором")
 
-    return {"status": "ok", **_issue_feedback_challenge(int(user_id), ip_digest, now)}
+    return {"status": "ok", **_issue_feedback_challenge(uid, ip_digest, now)}
 
 
 @app.get("/api/feedback/mine")
-def get_my_feedback(user_id: int = 0):
+def get_my_feedback(request: Request, user_id: int = 0):
     """Возвращает отзывы конкретного ученика и актуальную квоту антиспама."""
     _ensure_feedback_loaded()
     now = time.time()
-    if not user_id or int(user_id) <= 0 or int(user_id) == 12345:
+    uid, _ = _resolve_authenticated_uid(request, user_id, require_positive=False)
+    if not uid or uid <= 0 or uid == 12345:
         return {"status": "ok", "items": [], "quota": None}
 
-    uid = int(user_id)
     u_row = get_user(uid) or {}
     db_map = {uid: u_row} if u_row else {}
     with _FEEDBACK_LOCK:
@@ -3403,7 +4044,7 @@ def get_my_feedback(user_id: int = 0):
 
 @app.post("/api/feedback")
 async def submit_user_feedback(request: Request, req: FeedbackSubmitRequest):
-    """Принимает рекомендацию/отзыв с проверкой initData, PoW, honeypot, cooldown и антиспамом."""
+    """Принимает рекомендацию/отзыв с проверкой initData/сессии, PoW, honeypot, cooldown и антиспамом."""
     _ensure_feedback_loaded()
     now = time.time()
     ip_digest = _get_client_ip_digest(request)
@@ -3418,13 +4059,19 @@ async def submit_user_feedback(request: Request, req: FeedbackSubmitRequest):
         _bump_spam_blocked()
         raise HTTPException(status_code=429, detail=f"Слишком много попыток отправки. Повторите через {retry_att} сек.")
 
-    verified_tg = _verify_telegram_init_data(req.tg_init_data, req.user_id)
-    eligible, user_row, err_msg, err_code = _check_user_eligibility(req.user_id, verified_tg, now)
+    actor_uid, auth_src = _resolve_authenticated_uid(request, req.user_id, require_positive=False)
+    verified_tg = (auth_src in ("tg_webapp", "session")) or _verify_telegram_init_data(req.tg_init_data, req.user_id)
+    eff_uid = actor_uid if actor_uid > 0 else (_verify_telegram_init_data(req.tg_init_data, req.user_id) and req.user_id or 0)
+    if not eff_uid or eff_uid <= 0 or eff_uid == 12345:
+        _bump_spam_blocked()
+        raise HTTPException(status_code=401, detail="Требуется авторизация через Telegram")
+
+    eligible, user_row, err_msg, err_code = _check_user_eligibility(eff_uid, verified_tg, now)
     if not eligible:
         _bump_spam_blocked()
         raise HTTPException(status_code=err_code, detail=err_msg)
 
-    ok_ch, ch_msg, ch_code = _verify_and_burn_challenge(req.challenge_token, req.user_id, ip_digest, req.pow_nonce, now)
+    ok_ch, ch_msg, ch_code = _verify_and_burn_challenge(req.challenge_token, eff_uid, ip_digest, req.pow_nonce, now)
     if not ok_ch:
         _bump_spam_blocked()
         raise HTTPException(status_code=ch_code, detail=ch_msg)
@@ -3440,7 +4087,7 @@ async def submit_user_feedback(request: Request, req: FeedbackSubmitRequest):
     rating = max(0, min(5, int(req.rating or 0)))
     platform = str(req.platform or "Web").strip()[:24] or "Web"
 
-    uid = int(req.user_id)
+    uid = int(eff_uid)
     is_admin = _is_admin_user(uid)
     cooldown_sec = FEEDBACK_ADMIN_COOLDOWN_SEC if is_admin else FEEDBACK_COOLDOWN_SEC
     daily_limit = FEEDBACK_ADMIN_MAX_DAILY if is_admin else FEEDBACK_MAX_DAILY_USER

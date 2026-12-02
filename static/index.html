@@ -7,13 +7,13 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="ДЗ 10-А" />
+  <meta name="apple-mobile-web-app-title" content="ДЗ Портал" />
   <meta name="application-name" content="ДЗ Портал" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="32x32" href="/static/pwa/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/pwa/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-  <title>ДЗ Портал • 10-й Класс</title>
+  <title>ДЗ Портал • Школьный дневник</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin />
@@ -298,8 +298,11 @@
         <div id="header-avatar-slot" class="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center shadow-xs ring-2 ring-white/25 shrink-0"></div>
         <div class="min-w-0">
           <h1 id="user-greeting-name" class="text-[15.5px] sm:text-lg font-extrabold tracking-tight text-white truncate leading-tight">Ученик</h1>
-          <p class="text-[11px] text-white/75 font-medium truncate leading-none mt-1">
-            <span>10-А</span> · <span id="school-date" class="capitalize"></span>
+          <p class="text-[11px] text-white/75 font-medium truncate leading-none mt-1 flex items-center gap-1">
+            <span id="header-class-label">10-А</span>
+            <select id="admin-class-select" onchange="onAdminClassSwitch(this.value)" title="Переключить класс (Админ)" class="hidden bg-white/15 hover:bg-white/25 text-white text-[10.5px] font-bold rounded-full px-2 py-0.5 border border-white/20 outline-none cursor-pointer"></select>
+            <span>·</span>
+            <span id="school-date" class="capitalize"></span>
           </p>
         </div>
       </div>
@@ -497,7 +500,7 @@
         <div class="w-10 h-1 rounded-full bg-white/30 mx-auto mb-3 sm:hidden"></div>
         <div class="flex justify-between items-center gap-3">
           <div class="min-w-0">
-            <h2 class="text-[17px] font-extrabold tracking-tight text-white truncate">Расписание 10-А</h2>
+            <h2 id="schedule-modal-title" class="text-[17px] font-extrabold tracking-tight text-white truncate">Расписание 10-А</h2>
             <p class="text-[11px] text-white/75 truncate mt-0.5" id="schedule-subtitle">2026/2027 уч. год</p>
           </div>
           <button onclick="closeScheduleModal()" class="w-8 h-8 rounded-full bg-white/[0.16] hover:bg-white/[0.26] text-white flex items-center justify-center text-sm font-bold active:scale-90 transition shrink-0" title="Закрыть">✕</button>
@@ -542,7 +545,7 @@
               </div>
             </div>
             <div class="flex items-center justify-between mt-3 px-1 text-slate-500 dark:text-sky-100/70 text-xs">
-              <span>Оригинал · 10-А</span>
+              <span id="schedule-photo-caption">Оригинал · 10-А</span>
               <button onclick="openSchedulePhotoFullscreen()" class="px-3.5 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-xs shadow-xs active:scale-95 transition flex items-center gap-1.5">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-3.5 h-3.5"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
                 <span>На весь экран</span>
@@ -626,7 +629,7 @@
           <div class="min-w-0">
             <h2 class="text-[17px] font-extrabold tracking-tight text-white truncate">Таблица лидеров</h2>
             <p class="text-[11px] text-white/75 truncate mt-0.5">
-              <span>10-А класс</span> · <span id="leaderboard-total-count">0 участников</span>
+              <span id="leaderboard-class-label">10-А класс</span> · <span id="leaderboard-total-count">0 участников</span>
             </p>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -1369,11 +1372,34 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
                 </div>
                 <div class="min-w-0">
-                  <span class="text-xs font-bold block text-slate-900 dark:text-white leading-tight truncate">10-А Класс</span>
-                  <span class="text-[10px] text-slate-500 dark:text-sky-100/65 leading-tight block truncate">Инженерный</span>
+                  <span id="settings-card-class-title" class="text-xs font-bold block text-slate-900 dark:text-white leading-tight truncate">10-А Класс</span>
+                  <span id="settings-card-class-subtitle" class="text-[10px] text-slate-500 dark:text-sky-100/65 leading-tight block truncate">Школьный портал</span>
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- Привязка номера телефона (видна верифицированным без phone_hash) -->
+          <div id="settings-bind-phone-card" class="hidden p-3.5 rounded-2xl bg-[#eef6ff] dark:bg-sky-500/[0.12] border border-[#2077cf]/20 dark:border-sky-400/20 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 flex items-center justify-center shrink-0">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+              </div>
+              <div class="min-w-0">
+                <h4 class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Привязать телефон</h4>
+                <p class="text-[10.5px] text-slate-500 dark:text-sky-100/65 leading-snug mt-0.5">Для быстрого входа и списка класса</p>
+              </div>
+            </div>
+            <button type="button" onclick="triggerPhoneBind()" class="px-3.5 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Привязать</button>
+          </div>
+
+          <!-- Выход из браузерной сессии (только для Web/PWA) -->
+          <div id="settings-logout-card" class="hidden p-3.5 rounded-2xl bg-rose-500/10 dark:bg-rose-500/15 border border-rose-500/20 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <h4 class="text-xs font-extrabold text-rose-700 dark:text-rose-200 truncate">Веб-сессия активна</h4>
+              <p class="text-[10.5px] text-rose-600/80 dark:text-rose-200/70 leading-snug mt-0.5">Завершить вход на этом устройстве</p>
+            </div>
+            <button type="button" onclick="logoutWebSession()" class="px-3.5 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 active:scale-95 transition">Выйти</button>
           </div>
 
           <!-- Админ-панель и режим ученика (видны только администраторам) -->
@@ -1481,7 +1507,7 @@
       <div class="flex justify-between items-center px-5 pt-4 sm:pt-5 pb-3.5 border-b border-slate-100 dark:border-white/[0.08] shrink-0">
         <div class="min-w-0">
           <h2 class="text-base font-extrabold leading-tight">Опубликовать Д/З</h2>
-          <p class="text-[11px] text-slate-500 dark:text-sky-100/70">Для 10-А класса</p>
+          <p id="add-modal-class-subtitle" class="text-[11px] text-slate-500 dark:text-sky-100/70">Для класса 10-А</p>
         </div>
         <button onclick="closeAddModal()" class="text-slate-500 dark:text-white/80 hover:text-slate-900 dark:hover:text-white w-8 h-8 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.10] flex items-center justify-center text-sm font-bold active:scale-90 transition shrink-0">
           <span id="modal-close-icon" class="w-4 h-4"></span>
@@ -2027,6 +2053,127 @@
     </div>
   </div>
 
+  <!-- ===== ЭКРАН АВТОРИЗАЦИИ И ВЕРИФИКАЦИИ ДОСТУПА ===== -->
+  <div id="auth-gate-overlay" class="fixed inset-0 z-[120] hidden items-center justify-center p-4 bg-[#09182c]/95 backdrop-blur-xl overflow-y-auto">
+    <div class="w-full max-w-md rounded-[28px] bg-white dark:bg-[#102642] text-slate-900 dark:text-white shadow-2xl border border-slate-200/80 dark:border-white/10 p-6 space-y-5 my-auto">
+      <!-- Состояние загрузки / проверки сессии -->
+      <div id="auth-state-loading" class="text-center py-8 space-y-3">
+        <div class="w-10 h-10 mx-auto rounded-full border-[3px] border-[#2077cf]/25 border-t-[#2077cf] animate-spin"></div>
+        <h2 class="text-base font-extrabold">Проверка доступа...</h2>
+        <p class="text-xs text-slate-500 dark:text-sky-100/70">Подключаемся к школьному порталу</p>
+      </div>
+
+      <!-- Состояние входа через браузер / PWA -->
+      <div id="auth-state-weblogin" class="hidden space-y-4 text-center">
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 flex items-center justify-center">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-7 h-7"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </div>
+        <div class="space-y-1.5">
+          <h2 class="text-lg font-extrabold tracking-tight">Школьный ДЗ Портал</h2>
+          <p class="text-xs text-slate-500 dark:text-sky-100/75 leading-relaxed">
+            Вход через браузер и PWA защищён одноразовой ссылкой из Telegram-бота. Анонимный доступ отключён.
+          </p>
+        </div>
+
+        <div id="auth-gate-error" class="hidden p-3 rounded-2xl bg-rose-500/12 border border-rose-500/25 text-rose-700 dark:text-rose-200 text-xs font-medium text-left"></div>
+
+        <div class="space-y-2.5 pt-1">
+          <a href="https://t.me/my_hw_manager_bot?start=web_login" target="_blank" rel="noopener" class="w-full py-3.5 px-4 rounded-2xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#2077cf]/25 active:scale-[0.98] transition">
+            <span>🔑 Войти через Telegram-бота</span>
+          </a>
+
+          <div class="relative flex items-center py-0.5">
+            <div class="flex-grow border-t border-slate-200 dark:border-white/10"></div>
+            <span class="px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">или код для PWA / iPhone</span>
+            <div class="flex-grow border-t border-slate-200 dark:border-white/10"></div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <input id="auth-code-input" type="text" maxlength="256" autocomplete="one-time-code" autocapitalize="characters" placeholder="Код вида XXXX-XXXX" onkeydown="if(event.key==='Enter'){event.preventDefault();submitWebLoginCode();}" class="flex-1 min-w-0 bg-[#f4f7fc] dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2.5 text-xs font-mono font-bold tracking-wider uppercase text-slate-900 dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 outline-none focus:border-[#2077cf]" />
+            <button type="button" id="auth-code-submit-btn" onclick="submitWebLoginCode()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shrink-0 active:scale-95 transition">Войти</button>
+          </div>
+
+          <button type="button" onclick="syncUserInfo(true)" class="w-full py-2.5 px-4 rounded-2xl bg-[#f4f7fc] hover:bg-[#e8eff9] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-white font-semibold text-xs transition active:scale-[0.98]">
+            Я уже вошёл — обновить статус
+          </button>
+        </div>
+
+        <p class="text-[11px] text-slate-400 dark:text-sky-100/55 leading-relaxed">
+          Напишите <code class="font-mono font-bold text-[#2077cf] dark:text-sky-300">/web</code> боту @my_hw_manager_bot — он выдаст ссылку и код. Устройство запомнится на 180 дней.
+        </p>
+      </div>
+
+      <!-- Состояние верификации внутри Telegram Mini App / не подтверждён -->
+      <div id="auth-state-verify" class="hidden space-y-4">
+        <div class="text-center space-y-1.5">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-7 h-7"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <h2 class="text-lg font-extrabold tracking-tight">Подтверждение ученика</h2>
+          <p class="text-xs text-slate-500 dark:text-sky-100/75 leading-relaxed">
+            Поделитесь номером телефона из Telegram — портал автоматически откроет ваш класс по списку школы.
+          </p>
+        </div>
+
+        <div id="auth-verify-error" class="hidden p-3 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-medium leading-relaxed"></div>
+
+        <!-- Ожидающая заявка -->
+        <div id="auth-verify-pending" class="hidden p-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.07] space-y-3 text-center">
+          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-bold">
+            <span>⏳ Заявка на рассмотрении</span>
+          </div>
+          <p id="auth-pending-details" class="text-xs text-slate-700 dark:text-sky-100/85 font-semibold"></p>
+          <p class="text-[11px] text-slate-500 dark:text-sky-100/60">
+            Староста класса или администратор рассмотрит заявку и откроет вам доступ.
+          </p>
+          <div class="space-y-2 pt-1">
+            <button type="button" onclick="syncUserInfo(true)" class="w-full py-2.5 px-4 rounded-2xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-xs transition active:scale-[0.98]">
+              🔄 Обновить статус
+            </button>
+            <button type="button" onclick="showFallbackFormFromPending()" class="w-full py-2 px-4 rounded-xl text-[11px] font-semibold text-slate-500 dark:text-sky-100/65 hover:text-slate-800 dark:hover:text-white transition">
+              Проверить номер или изменить заявку
+            </button>
+          </div>
+        </div>
+
+        <!-- Кнопки подтверждения и резервная форма -->
+        <div id="auth-verify-actions" class="space-y-3">
+          <button type="button" id="auth-share-phone-btn" onclick="startMiniAppPhoneVerification(false)" class="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 active:scale-[0.98] transition">
+            <span>📱 Подтвердить номер телефона</span>
+          </button>
+
+          <a id="auth-bot-verify-link" href="https://t.me/my_hw_manager_bot?start=verify" target="_blank" rel="noopener" class="hidden w-full py-3 px-4 rounded-2xl bg-[#2077cf]/12 hover:bg-[#2077cf]/20 text-[#145594] dark:text-sky-200 font-bold text-xs text-center transition">
+            🤖 Отправить контакт через бота @my_hw_manager_bot
+          </a>
+
+          <div class="relative flex items-center py-1">
+            <div class="flex-grow border-t border-slate-200 dark:border-white/10"></div>
+            <span class="px-3 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">или</span>
+            <div class="flex-grow border-t border-slate-200 dark:border-white/10"></div>
+          </div>
+
+          <button type="button" onclick="toggleFallbackRequestForm()" class="w-full py-2.5 px-4 rounded-2xl bg-[#f4f7fc] hover:bg-[#e8eff9] dark:bg-white/[0.08] dark:hover:bg-white/[0.13] text-slate-700 dark:text-white font-bold text-xs transition active:scale-[0.98]">
+            📝 Номера нет в списке? Подать заявку
+          </button>
+
+          <div id="auth-fallback-form" class="hidden p-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-3 border border-slate-200/70 dark:border-white/10">
+            <div>
+              <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-sky-100/60 mb-1">Ваш класс</label>
+              <select id="auth-req-class" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#2077cf]"></select>
+            </div>
+            <div>
+              <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-sky-100/60 mb-1">Имя и Фамилия</label>
+              <input id="auth-req-name" type="text" maxlength="120" placeholder="Например: Иван Петров" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-[#2077cf]" />
+            </div>
+            <button type="button" id="auth-req-submit-btn" onclick="submitAccessRequest()" class="w-full py-2.5 px-4 rounded-xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-xs transition active:scale-[0.98]">
+              Отправить заявку в класс
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     // ========================================================
     // ФУНКЦИЯ ЭКРАНИРОВАНИЯ HTML И САНИТИЗАЦИИ URL (XSS DEFENSE)
@@ -2060,6 +2207,31 @@
       }
     }
 
+    var hwMediaToken = '';
+    var userId = 0;
+    var userName = 'Ученик';
+    var userNick = '@ученик';
+    var userPhoto = '';
+    var userRole = 'student';
+    var userAuthenticated = false;
+    var userVerified = false;
+    var userClassName = '10-А';
+    var userHasPhone = false;
+    var availableClasses = ['10-А'];
+    var pendingAccessRequest = null;
+    var phoneVerificationEnabled = true;
+    var activeAdminClass = '';
+    var ADMIN_USER_IDS = new Set([5783100321]);
+    var ADMIN_USER_NICKS = new Set(['swaga_wagaa']);
+
+    function withMediaToken(url) {
+      if (!url || typeof url !== 'string') return url;
+      const tok = String(hwMediaToken || '').trim();
+      if (!tok || !url.startsWith('/api/materials/')) return url;
+      if (/[?&]mt=/.test(url)) return url;
+      return url + (url.includes('?') ? '&' : '?') + 'mt=' + encodeURIComponent(tok);
+    }
+
     function sanitizeMediaUrl(rawUrl, fallback = '/static/icons/book.png') {
       if (!rawUrl) return fallback;
       const s = String(rawUrl).replace(/[\u0000-\u001F\u007F]/g, '').trim();
@@ -2073,7 +2245,7 @@
       if (s.startsWith('//')) return fallback;
       const normalized = '/' + s.replace(/^\/+/, '');
       if (/^\/(api|uploads|static)\//i.test(normalized)) {
-        return normalized;
+        return normalized.startsWith('/api/materials/') ? withMediaToken(normalized) : normalized;
       }
       return fallback;
     }
@@ -2593,18 +2765,51 @@
       { name: 'НДП', label: 'НДП', icon: ICONS.ndp }
     ];
 
-    const subjectGrid = document.getElementById('subject-selector-grid');
-    subjectGrid.innerHTML = subjectList.map((s, idx) => {
-      const activeClass = (idx === 0)
-        ? 'bg-[#2077cf] text-white font-bold shadow-xs'
-        : 'bg-[#f4f7fc] dark:bg-white/[0.07] text-slate-700 dark:text-white/80 hover:bg-[#e8eff9] dark:hover:bg-white/[0.11] font-medium';
-      return `
-        <button type="button" onclick="selectSubject('${s.name}', this)" class="subject-btn py-2 px-1.5 text-xs rounded-xl ${activeClass} flex items-center justify-center gap-1.5 transition">
-          <span class="w-3.5 h-3.5 inline-block shrink-0">${s.icon}</span>
-          <span class="truncate">${s.label}</span>
-        </button>
-      `;
-    }).join('');
+    const universalSubjectList = [
+      { name: 'Математика', label: 'Математика', icon: ICONS.algebra },
+      { name: 'Алгебра', label: 'Алгебра', icon: ICONS.algebra },
+      { name: 'Геометрия', label: 'Геометрия', icon: ICONS.algebra },
+      { name: 'Физика', label: 'Физика', icon: ICONS.physics },
+      { name: 'Химия', label: 'Химия', icon: ICONS.chemistry },
+      { name: 'Биология', label: 'Биология', icon: ICONS.biology },
+      { name: 'География', label: 'География', icon: ICONS.geography },
+      { name: 'Информатика', label: 'Информатика', icon: ICONS.ivt },
+      { name: 'Англ. язык', label: 'Английский', icon: ICONS.english },
+      { name: 'Русский и Лит.', label: 'Русский / Лит.', icon: ICONS.ril },
+      { name: 'Узбекский язык', label: 'Узбекский', icon: ICONS.uzbek },
+      { name: 'История', label: 'История', icon: ICONS.history },
+      { name: 'Физкультура', label: 'Физкультура', icon: ICONS.pe },
+      { name: 'НДП', label: 'НДП', icon: ICONS.ndp }
+    ];
+
+    function getActiveSubjectList() {
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
+      return (cls === '10-А') ? subjectList : universalSubjectList;
+    }
+
+    function renderAddSubjectGrid(selectedSubj = '') {
+      const subjectGrid = document.getElementById('subject-selector-grid');
+      if (!subjectGrid) return;
+      const list = getActiveSubjectList();
+      const targetSubj = selectedSubj || list[0]?.name || 'Математика';
+      const hiddenInput = document.getElementById('modal-subject');
+      if (hiddenInput && !list.some(s => s.name === hiddenInput.value)) {
+        hiddenInput.value = targetSubj;
+      }
+      subjectGrid.innerHTML = list.map((s, idx) => {
+        const isActive = (s.name === (hiddenInput?.value || targetSubj)) || (!hiddenInput?.value && idx === 0);
+        const activeClass = isActive
+          ? 'bg-[#2077cf] text-white font-bold shadow-xs'
+          : 'bg-[#f4f7fc] dark:bg-white/[0.07] text-slate-700 dark:text-white/80 hover:bg-[#e8eff9] dark:hover:bg-white/[0.11] font-medium';
+        return `
+          <button type="button" onclick="selectSubject('${s.name}', this)" class="subject-btn py-2 px-1.5 text-xs rounded-xl ${activeClass} flex items-center justify-center gap-1.5 transition">
+            <span class="w-3.5 h-3.5 inline-block shrink-0">${s.icon}</span>
+            <span class="truncate">${s.label}</span>
+          </button>
+        `;
+      }).join('');
+    }
+    // Первичный рендер предметов выполнится в updateClassContextUI() после инициализации профиля
 
     function updateCharCount(el) {
       document.getElementById('desc-char-count').innerText = `${el.value.length} / 1500`;
@@ -2720,7 +2925,8 @@
       }
       filename = filename || `file_${m?.id || 'doc'}`;
       const id = m?.id || null;
-      const downloadUrl = m?.download_url || (id ? `/api/materials/${id}/download` : (m?.url || m?.file_id || ''));
+      const rawDlUrl = m?.download_url || (id ? `/api/materials/${id}/download` : (m?.url || m?.file_id || ''));
+      const downloadUrl = rawDlUrl.startsWith('/api/materials/') ? withMediaToken(rawDlUrl) : rawDlUrl;
       return {
         id,
         filename,
@@ -2906,7 +3112,8 @@
     }
 
     function downloadMaterialFile(materialId, filename = '', directUrl = '', opts = {}) {
-      const dlPath = directUrl || (materialId ? `/api/materials/${materialId}/download` : '');
+      const rawDlPath = directUrl || (materialId ? `/api/materials/${materialId}/download` : '');
+      const dlPath = rawDlPath.startsWith('/api/materials/') ? withMediaToken(rawDlPath) : rawDlPath;
       if (!dlPath) return;
       const absUrl = dlPath.startsWith('http://') || dlPath.startsWith('https://')
         ? dlPath
@@ -4067,11 +4274,19 @@
           const rawInitData = String(window.Telegram?.WebApp?.initData || '').trim();
           const urlStr = typeof input === 'string' ? input : (input instanceof Request ? input.url : String(input || ''));
           const resolved = new URL(urlStr, window.location.origin);
-          if (rawInitData && resolved.origin === window.location.origin && resolved.pathname.startsWith('/api/')) {
+          if (resolved.origin === window.location.origin && resolved.pathname.startsWith('/api/')) {
             const opts = init ? { ...init } : {};
             const headers = new Headers(opts.headers || (input instanceof Request ? input.headers : undefined) || {});
-            if (!headers.has('X-Telegram-Init-Data')) {
-              headers.set('X-Telegram-Init-Data', rawInitData);
+            if (rawInitData) {
+              if (!headers.has('X-Telegram-Init-Data')) {
+                headers.set('X-Telegram-Init-Data', rawInitData);
+              }
+            } else if (resolved.pathname !== '/api/auth/exchange-code') {
+              let pwaSessTok = '';
+              try { pwaSessTok = localStorage.getItem('hw_pwa_session_v1') || ''; } catch (e) {}
+              if (pwaSessTok && !headers.has('X-Session-Token')) {
+                headers.set('X-Session-Token', pwaSessTok);
+              }
             }
             opts.headers = headers;
             return _origFetch(input, opts);
@@ -4087,40 +4302,101 @@
       savedTgProfile = JSON.parse(localStorage.getItem('hw_tg_profile_v1') || 'null');
     } catch (e) {}
 
-    let paramTgProfile = null;
+    let bootAuthError = '';
     try {
-      const bootParams = new URLSearchParams(window.location.search);
-      const rawParamUid = parseInt(bootParams.get('tg_uid') || bootParams.get('user_id') || '0', 10);
-      if (Number.isFinite(rawParamUid) && rawParamUid > 0 && rawParamUid !== 12345) {
-        paramTgProfile = {
-          id: rawParamUid,
-          name: (bootParams.get('tg_name') || '').trim(),
-          nick: (bootParams.get('tg_nick') || '').trim(),
-        };
+      const bootUrl = new URL(window.location.href);
+      const bootParams = bootUrl.searchParams;
+      bootAuthError = (bootParams.get('auth_error') || '').trim();
+      let dirtyUrl = false;
+      ['tg_uid', 'user_id', 'tg_name', 'tg_nick', 'auth_error'].forEach((k) => {
+        if (bootParams.has(k)) {
+          bootParams.delete(k);
+          dirtyUrl = true;
+        }
+      });
+      if (dirtyUrl) {
+        const cleanSearch = bootParams.toString();
+        history.replaceState(null, '', bootUrl.pathname + (cleanSearch ? '?' + cleanSearch : '') + bootUrl.hash);
       }
     } catch (e) {}
 
-    const userId = tgUser?.id || paramTgProfile?.id || savedTgProfile?.id || 12345;
-    const userName = tgUser?.first_name
+    userId = Number(tgUser?.id || 0);
+    userName = tgUser?.first_name
       ? `${tgUser.first_name} ${tgUser.last_name || ''}`.trim()
-      : (paramTgProfile?.name || savedTgProfile?.name || 'Ученик');
-    const userNick = tgUser?.username
+      : 'Ученик';
+    userNick = tgUser?.username
       ? `@${tgUser.username}`
-      : (tgUser?.first_name ? `@${tgUser.first_name}` : (paramTgProfile?.nick || savedTgProfile?.nick || '@ученик_10а'));
-    const userPhoto = tgUser?.photo_url || savedTgProfile?.photo || '';
-    if (userId > 0 && userId !== 12345) {
+      : (tgUser?.first_name ? `@${tgUser.first_name}` : '@ученик');
+    userPhoto = tgUser?.photo_url || '';
+    userRole = 'student';
+    userAuthenticated = Boolean(userId > 0);
+    userVerified = false;
+    userClassName = '10-А';
+    userHasPhone = false;
+    availableClasses = ['10-А'];
+    pendingAccessRequest = null;
+    phoneVerificationEnabled = true;
+    activeAdminClass = '';
+
+    // Для оптимистичного мгновенного рендера доверенного PWA/MiniApp кэша до подтверждения с сервера
+    if (userId > 0 && savedTgProfile && Number(savedTgProfile.id) === userId && savedTgProfile.is_verified) {
+      userVerified = true;
+      userClassName = String(savedTgProfile.class_name || '10-А');
+      userRole = String(savedTgProfile.role || 'student');
+      userHasPhone = Boolean(savedTgProfile.has_phone);
+      if (savedTgProfile.media_token) hwMediaToken = String(savedTgProfile.media_token);
+    } else if (!userId && savedTgProfile && Number(savedTgProfile.id) > 0 && Number(savedTgProfile.id) !== 12345 && savedTgProfile.is_verified) {
+      userId = Number(savedTgProfile.id);
+      userName = String(savedTgProfile.name || 'Ученик');
+      userNick = String(savedTgProfile.nick || '@ученик');
+      userPhoto = String(savedTgProfile.photo || '');
+      userRole = String(savedTgProfile.role || 'student');
+      userClassName = String(savedTgProfile.class_name || '10-А');
+      userHasPhone = Boolean(savedTgProfile.has_phone);
+      if (savedTgProfile.media_token) hwMediaToken = String(savedTgProfile.media_token);
+      userAuthenticated = true;
+      userVerified = true;
+    }
+
+    function saveVerifiedProfileCache() {
+      if (userId <= 0 || userId === 12345 || !userAuthenticated) return;
       try {
         localStorage.setItem('hw_tg_profile_v1', JSON.stringify({
           id: userId,
           name: userName,
           nick: userNick,
-          photo: userPhoto
+          photo: userPhoto,
+          role: userRole,
+          class_name: userClassName,
+          has_phone: userHasPhone,
+          is_verified: userVerified,
+          media_token: hwMediaToken
         }));
       } catch (e) {}
     }
-    let userRole = 'student';
-    const ADMIN_USER_IDS = new Set([5783100321]);
-    const ADMIN_USER_NICKS = new Set(['swaga_wagaa']);
+
+    function clearVerifiedProfileCache(clearSessionToken = false) {
+      try { localStorage.removeItem('hw_tg_profile_v1'); } catch (e) {}
+      if (clearSessionToken) {
+        try { localStorage.removeItem('hw_pwa_session_v1'); } catch (e) {}
+      }
+      hwMediaToken = '';
+    }
+
+    function getEffectiveClassName() {
+      if (typeof isAdminUser === 'function' && isAdminUser() && activeAdminClass) {
+        return activeAdminClass;
+      }
+      return userClassName || '10-А';
+    }
+
+    function getTasksCacheKey() {
+      return `tasks_cache_${userId || 0}_${getEffectiveClassName()}`;
+    }
+
+    function getLeaderboardCacheKey() {
+      return `hw_cache_leaderboard_${userId || 0}_${getEffectiveClassName()}`;
+    }
 
     function isRealAdmin() {
       const cleanNick = String(userNick || '').trim().replace(/^@+/, '').toLowerCase();
@@ -4138,6 +4414,391 @@
 
     function isAdminUser() {
       return isRealAdmin() && !isUserVersionMode();
+    }
+
+    function populateAuthClassOptions() {
+      const sel = document.getElementById('auth-req-class');
+      if (!sel) return;
+      const list = (Array.isArray(availableClasses) && availableClasses.length > 0) ? availableClasses : ['10-А'];
+      const prev = sel.value;
+      sel.innerHTML = list.map((cls) => `<option value="${escapeHtml(cls)}">${escapeHtml(cls)}</option>`).join('');
+      if (prev && list.includes(prev)) {
+        sel.value = prev;
+      }
+    }
+
+    function updateClassContextUI() {
+      const cls = getEffectiveClassName();
+      const setTxt = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+      };
+      setTxt('header-class-label', cls);
+      setTxt('schedule-modal-title', `Расписание ${cls}`);
+      setTxt('schedule-photo-caption', `Оригинал · ${cls}`);
+      setTxt('leaderboard-class-label', `${cls} класс`);
+      setTxt('add-modal-class-subtitle', `Для класса ${cls}`);
+      setTxt('settings-card-class-title', `${cls} Класс`);
+      setTxt('settings-card-class-subtitle', cls === '10-А' ? 'Инженерный' : 'Школьный портал');
+      document.title = `ДЗ Портал • ${cls}`;
+
+      const adminSel = document.getElementById('admin-class-select');
+      const hdrLbl = document.getElementById('header-class-label');
+      const showSwitcher = isAdminUser() && Array.isArray(availableClasses) && availableClasses.length > 1;
+      if (adminSel) {
+        if (showSwitcher) {
+          adminSel.innerHTML = availableClasses.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+          adminSel.value = availableClasses.includes(cls) ? cls : (availableClasses[0] || cls);
+          adminSel.classList.remove('hidden');
+          if (hdrLbl) hdrLbl.classList.add('hidden');
+        } else {
+          adminSel.classList.add('hidden');
+          if (hdrLbl) hdrLbl.classList.remove('hidden');
+        }
+      }
+
+      const bindCard = document.getElementById('settings-bind-phone-card');
+      if (bindCard) {
+        const showBind = Boolean(userAuthenticated && userVerified && !userHasPhone && phoneVerificationEnabled);
+        bindCard.classList.toggle('hidden', !showBind);
+      }
+
+      const logoutCard = document.getElementById('settings-logout-card');
+      if (logoutCard) {
+        const showLogout = Boolean(userAuthenticated && !(tg && tg.initData));
+        logoutCard.classList.toggle('hidden', !showLogout);
+      }
+
+      if (typeof renderAddSubjectGrid === 'function') renderAddSubjectGrid();
+      if (typeof updateScheduleQuickSummary === 'function') updateScheduleQuickSummary();
+      if (typeof syncAdminUI === 'function') syncAdminUI();
+    }
+
+    function onAdminClassSwitch(nextCls) {
+      if (!isAdminUser()) return;
+      const clean = String(nextCls || '').trim();
+      if (!clean) return;
+      activeAdminClass = clean;
+      allTasks = [];
+      cachedLeaderboard = [];
+      lastLeaderboardFetch = 0;
+      tasksSyncedFromServer = false;
+      updateClassContextUI();
+      if (typeof hydrateTasksFromCache === 'function') hydrateTasksFromCache();
+      if (typeof loadTasks === 'function') loadTasks({ initial: Boolean(allTasks.length > 0) });
+      if (typeof loadLeaderboard === 'function') loadLeaderboard(true);
+    }
+
+    function showAuthGate(mode = 'loading', customError = '') {
+      const overlay = document.getElementById('auth-gate-overlay');
+      if (!overlay) return;
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+
+      const states = {
+        loading: document.getElementById('auth-state-loading'),
+        weblogin: document.getElementById('auth-state-weblogin'),
+        verify: document.getElementById('auth-state-verify'),
+      };
+      Object.entries(states).forEach(([k, el]) => {
+        if (el) el.classList.toggle('hidden', k !== mode);
+      });
+
+      const webErr = document.getElementById('auth-gate-error');
+      if (webErr) {
+        let msg = customError;
+        if (!msg && (bootAuthError === 'invalid_token' || bootAuthError === 'expired')) {
+          msg = 'Одноразовая ссылка или код недействительны или истекли. Запросите /web в боте.';
+        } else if (!msg && bootAuthError === 'missing') {
+          msg = 'В ссылке отсутствует токен входа. Запросите новую команду /web в боте.';
+        } else if (!msg && (bootAuthError === 'not_verified' || bootAuthError === 'unverified')) {
+          msg = 'Сначала подтвердите номер телефона или получите одобрение заявки в боте.';
+        } else if (!msg && bootAuthError === 'server') {
+          msg = 'Не удалось создать сессию на сервере. Попробуйте запросить /web ещё раз.';
+        }
+        webErr.textContent = msg || '';
+        webErr.classList.toggle('hidden', !msg);
+      }
+
+      if (mode === 'verify') {
+        populateAuthClassOptions();
+        const nameInp = document.getElementById('auth-req-name');
+        if (nameInp && !nameInp.value && userName && userName !== 'Ученик') {
+          nameInp.value = userName;
+        }
+
+        const pendingEl = document.getElementById('auth-verify-pending');
+        const actionsEl = document.getElementById('auth-verify-actions');
+        const detailsEl = document.getElementById('auth-pending-details');
+        if (pendingAccessRequest && pendingEl && actionsEl) {
+          pendingEl.classList.remove('hidden');
+          actionsEl.classList.add('hidden');
+          if (detailsEl) {
+            detailsEl.textContent = `Класс: ${pendingAccessRequest.requested_class || '—'} · ${pendingAccessRequest.full_name || ''}`;
+          }
+        } else if (pendingEl && actionsEl) {
+          pendingEl.classList.add('hidden');
+          actionsEl.classList.remove('hidden');
+        }
+
+        const errEl = document.getElementById('auth-verify-error');
+        if (errEl) {
+          errEl.textContent = customError || '';
+          errEl.classList.toggle('hidden', !customError);
+        }
+
+        const shareBtn = document.getElementById('auth-share-phone-btn');
+        const botLink = document.getElementById('auth-bot-verify-link');
+        const hasWebAppContact = Boolean(tg && tg.initData && typeof tg.requestContact === 'function');
+        if (shareBtn) shareBtn.classList.toggle('hidden', !hasWebAppContact || !phoneVerificationEnabled);
+        if (botLink) botLink.classList.toggle('hidden', hasWebAppContact && phoneVerificationEnabled);
+      }
+    }
+
+    function hideAuthGate() {
+      const overlay = document.getElementById('auth-gate-overlay');
+      if (!overlay) return;
+      overlay.classList.add('hidden');
+      overlay.classList.remove('flex');
+    }
+
+    function toggleFallbackRequestForm(forceOpen = null) {
+      const form = document.getElementById('auth-fallback-form');
+      if (!form) return;
+      populateAuthClassOptions();
+      if (forceOpen === true) form.classList.remove('hidden');
+      else if (forceOpen === false) form.classList.add('hidden');
+      else form.classList.toggle('hidden');
+    }
+
+    function showFallbackFormFromPending() {
+      const pendingEl = document.getElementById('auth-verify-pending');
+      const actionsEl = document.getElementById('auth-verify-actions');
+      if (pendingEl) pendingEl.classList.add('hidden');
+      if (actionsEl) actionsEl.classList.remove('hidden');
+      toggleFallbackRequestForm(true);
+    }
+
+    function startMiniAppPhoneVerification(bindOnly = false) {
+      const errEl = document.getElementById('auth-verify-error');
+      if (errEl) errEl.classList.add('hidden');
+
+      if (!tg || !tg.initData || typeof tg.requestContact !== 'function') {
+        const targetStart = bindOnly ? 'bind_phone' : 'verify';
+        const botUrl = `https://t.me/my_hw_manager_bot?start=${targetStart}`;
+        if (!bindOnly) {
+          const botLink = document.getElementById('auth-bot-verify-link');
+          if (botLink) botLink.classList.remove('hidden');
+          if (errEl) {
+            errEl.textContent = 'Нажмите кнопку ниже, чтобы отправить контакт в Telegram-боте.';
+            errEl.classList.remove('hidden');
+          }
+        } else {
+          if (tg && typeof tg.openTelegramLink === 'function') tg.openTelegramLink(botUrl);
+          else window.open(botUrl, '_blank', 'noopener');
+        }
+        return;
+      }
+
+      tg.requestContact(async (shared, ev) => {
+        if (!shared) return;
+        const signedResp = (ev && typeof ev === 'object') ? (ev.response || '') : (typeof ev === 'string' ? ev : '');
+        if (!signedResp) {
+          if (bindOnly) {
+            showToast('Подтвердите номер в чате с ботом', 'info');
+            tg.openTelegramLink?.('https://t.me/my_hw_manager_bot?start=bind_phone');
+          } else {
+            const botLink = document.getElementById('auth-bot-verify-link');
+            if (botLink) botLink.classList.remove('hidden');
+            showAuthGate('verify', 'Не удалось получить подпись контакта. Попробуйте отправить номер через бота по кнопке ниже.');
+          }
+          return;
+        }
+
+        try {
+          const res = await fetch('/api/auth/verify-webapp-contact', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contact_response: signedResp, bind_only: Boolean(bindOnly) })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const msg = data.detail || `Ошибка ${res.status}`;
+            if (bindOnly) showToast(msg, 'error');
+            else showAuthGate('verify', msg);
+            return;
+          }
+          if (data.status === 'ok') {
+            userVerified = true;
+            userHasPhone = true;
+            if (data.class_name) userClassName = data.class_name;
+            if (data.media_token) hwMediaToken = data.media_token;
+            pendingAccessRequest = null;
+            saveVerifiedProfileCache();
+            hideAuthGate();
+            updateClassContextUI();
+            if (typeof populateSettingsProfile === 'function') populateSettingsProfile();
+            showToast(bindOnly ? '📱 Номер телефона привязан!' : `✅ Доступ открыт (${userClassName})!`, 'success');
+            if (!bindOnly) {
+              if (typeof loadTasks === 'function') loadTasks();
+              if (typeof loadLeaderboard === 'function') loadLeaderboard(true);
+            }
+          } else if (data.status === 'not_found') {
+            if (bindOnly) {
+              showToast('Номер не найден в списке школы, текущий доступ сохранён', 'warning');
+            } else {
+              showAuthGate('verify', 'Номер не найден в списке школы. Подайте заявку ниже и выберите свой класс.');
+              toggleFallbackRequestForm(true);
+            }
+          }
+        } catch (err) {
+          if (bindOnly) showToast('Сетевая ошибка при привязке номера', 'error');
+          else showAuthGate('verify', 'Сетевая ошибка при проверке номера. Попробуйте ещё раз.');
+        }
+      });
+    }
+
+    async function submitAccessRequest() {
+      const clsSel = document.getElementById('auth-req-class');
+      const nameInp = document.getElementById('auth-req-name');
+      const btn = document.getElementById('auth-req-submit-btn');
+      const errEl = document.getElementById('auth-verify-error');
+      const requestedClass = (clsSel?.value || '').trim();
+      const fullName = (nameInp?.value || '').trim();
+
+      if (errEl) errEl.classList.add('hidden');
+      if (!requestedClass || fullName.length < 2) {
+        if (errEl) {
+          errEl.textContent = 'Укажите класс и ваши настоящие Имя и Фамилию (минимум 2 символа).';
+          errEl.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Отправка...';
+      }
+      try {
+        const res = await fetch('/api/auth/request-access', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ full_name: fullName, requested_class: requestedClass })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.detail || `Ошибка ${res.status}`);
+        }
+        pendingAccessRequest = data.pending_request || { requested_class: requestedClass, full_name: fullName, status: 'pending' };
+        showAuthGate('verify');
+        showToast('Заявка отправлена! Ожидайте одобрения.', 'success');
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err?.message || 'Не удалось отправить заявку';
+          errEl.classList.remove('hidden');
+        }
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Отправить заявку в класс';
+        }
+      }
+    }
+
+    function triggerPhoneBind() {
+      if (tg && tg.initData && typeof tg.requestContact === 'function') {
+        startMiniAppPhoneVerification(true);
+        return;
+      }
+      const url = 'https://t.me/my_hw_manager_bot?start=bind_phone';
+      if (tg && typeof tg.openTelegramLink === 'function') tg.openTelegramLink(url);
+      else window.open(url, '_blank', 'noopener');
+    }
+
+    async function submitWebLoginCode() {
+      const inp = document.getElementById('auth-code-input');
+      const btn = document.getElementById('auth-code-submit-btn');
+      const rawCode = (inp?.value || '').trim();
+      if (!rawCode) {
+        showAuthGate('weblogin', 'Введите код входа из Telegram-бота.');
+        return;
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '...';
+      }
+      try {
+        const res = await fetch('/api/auth/exchange-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: rawCode })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.detail || `Ошибка ${res.status}`);
+        }
+        if (data.session_token) {
+          try { localStorage.setItem('hw_pwa_session_v1', String(data.session_token)); } catch (e) {}
+        }
+        bootAuthError = '';
+        if (inp) inp.value = '';
+        userAuthenticated = true;
+        userId = Number(data.user_id || 0);
+        if (data.role) userRole = data.role;
+        if (data.full_name) userName = data.full_name;
+        if (data.telegram_nick) userNick = data.telegram_nick;
+        userVerified = Boolean(data.is_verified);
+        userHasPhone = Boolean(data.has_phone);
+        if (data.class_name) userClassName = data.class_name;
+        if (data.media_token) hwMediaToken = data.media_token;
+        saveVerifiedProfileCache();
+        hideAuthGate();
+        updateClassContextUI();
+        if (typeof populateSettingsProfile === 'function') populateSettingsProfile();
+        showToast('✅ Вход выполнен! Устройство запомнено.', 'success');
+        await syncUserInfo(true);
+      } catch (err) {
+        showAuthGate('weblogin', err?.message || 'Неверный или просроченный код входа');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Войти';
+        }
+      }
+    }
+
+    async function logoutWebSession() {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST' });
+      } catch (e) {}
+      try {
+        const rm = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith('tasks_cache_') || k.startsWith('hw_cache_') || k === 'hw_tg_profile_v1' || k === 'hw_author_cache' || k === 'hw_pwa_session_v1')) {
+            rm.push(k);
+          }
+        }
+        rm.forEach((k) => localStorage.removeItem(k));
+        sessionStorage.clear();
+      } catch (e) {}
+      if (navigator.serviceWorker?.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_PWA_CACHE' });
+      }
+      userId = 0;
+      userName = 'Ученик';
+      userNick = '@ученик';
+      userPhoto = '';
+      userRole = 'student';
+      userAuthenticated = false;
+      userVerified = false;
+      userHasPhone = false;
+      hwMediaToken = '';
+      activeAdminClass = '';
+      allTasks = [];
+      cachedLeaderboard = [];
+      if (typeof closeNotifModal === 'function') closeNotifModal();
+      showAuthGate('weblogin');
     }
 
     let authorCache = {};
@@ -4641,9 +5302,9 @@
     function getMaterialThumbUrl(src) {
       if (!src || src.startsWith('data:') || src.startsWith('http://') || src.startsWith('https://')) return src;
       if (src.startsWith('/api/materials/') && !src.includes('thumb=')) {
-        return src + (src.includes('?') ? '&' : '?') + 'thumb=1';
+        return withMediaToken(src + (src.includes('?') ? '&' : '?') + 'thumb=1');
       }
-      return src;
+      return withMediaToken(src);
     }
 
     function toggleSubjectFilterPanel() {
@@ -5382,7 +6043,7 @@
         const target = (allTasks || []).find(t => t.id === taskId);
         if (target) target.completed = true;
         try {
-          localStorage.setItem(`tasks_cache_${userId}`, JSON.stringify(allTasks));
+          localStorage.setItem(getTasksCacheKey(), JSON.stringify(allTasks));
         } catch (e) {}
         updateProgressBar();
         renderTasks();
@@ -5416,7 +6077,7 @@
       const target = (allTasks || []).find(t => t.id === taskId);
       if (target) target.completed = false;
       try {
-        localStorage.setItem(`tasks_cache_${userId}`, JSON.stringify(allTasks));
+        localStorage.setItem(getTasksCacheKey(), JSON.stringify(allTasks));
       } catch (e) {}
       updateProgressBar();
       renderTasks();
@@ -5477,7 +6138,12 @@
     }
 
     function openAddModal() {
+      if (!userAuthenticated || !userVerified || userId <= 0) {
+        showAuthGate(tg && tg.initData ? 'verify' : 'weblogin');
+        return;
+      }
       soundFx.playOpen();
+      if (typeof renderAddSubjectGrid === 'function') renderAddSubjectGrid();
       document.getElementById('add-modal').classList.remove('hidden');
       document.getElementById('add-modal').classList.add('flex');
       saveDraftState();
@@ -5578,6 +6244,7 @@
             subject: subject,
             description: desc,
             due_date: dueDate,
+            class_name: getEffectiveClassName(),
             telegram_nick: userNick,
             full_name: (userName && userName !== 'Ученик') ? userName : null
           })
@@ -5682,7 +6349,8 @@
     function renderEditSubjectGrid(selectedSubj) {
       const grid = document.getElementById('edit-subject-selector-grid');
       if (!grid) return;
-      grid.innerHTML = subjectList.map((s) => {
+      const list = getActiveSubjectList();
+      grid.innerHTML = list.map((s) => {
         const isActive = (s.name === selectedSubj);
         const activeClass = isActive
           ? 'bg-[#2077cf] text-white font-bold shadow-xs'
@@ -6368,7 +7036,7 @@
 
         // Страховка: переиспользуем активный запрос задач без дублирующего HTTP вызова
         if (!tasksSyncedFromServer && (!task.materials || task.materials.length === 0)) {
-          (typeof fetchTasksPayload === 'function' ? fetchTasksPayload() : fetch(`/api/tasks?user_id=${userId || 0}`).then(r => r.json()))
+          (typeof fetchTasksPayload === 'function' ? fetchTasksPayload() : fetch(`/api/tasks?user_id=${encodeURIComponent(userId || 0)}&class_name=${encodeURIComponent(getEffectiveClassName())}`).then(r => r.json()))
             .then(freshTasks => {
               if (Array.isArray(freshTasks)) {
                 const fresh = freshTasks.find(t => t.id === taskId);
@@ -6870,9 +7538,10 @@
       }
       const extMatch = rawUrl.match(/\.([a-z0-9]{2,5})(?:$|\?)/i);
       const filename = `hw_photo_page_${currentGalleryIndex + 1}.${extMatch ? extMatch[1].toLowerCase() : 'jpg'}`;
+      const dlTokenUrl = withMediaToken(`/api/materials/${matMatch[1]}/download`);
       sendMaterialToChat(Number(matMatch[1]), filename, {
-        fallbackDownloadUrl: `/api/materials/${matMatch[1]}/download`,
-        fallbackAbsUrl: `${window.location.origin}/api/materials/${matMatch[1]}/download`,
+        fallbackDownloadUrl: dlTokenUrl,
+        fallbackAbsUrl: `${window.location.origin}${dlTokenUrl}`,
       });
     }
 
@@ -6887,7 +7556,7 @@
       let dlPath = rawUrl;
       const matMatch = rawUrl.match(/^\/api\/materials\/(\d+)/);
       if (matMatch) {
-        dlPath = `/api/materials/${matMatch[1]}/download`;
+        dlPath = withMediaToken(`/api/materials/${matMatch[1]}/download`);
       }
       const extMatch = rawUrl.match(/\.([a-z0-9]{2,5})(?:$|\?)/i);
       const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
@@ -7459,6 +8128,9 @@
     }
 
     function fetchTasksPayload(opts = {}) {
+      if (!userAuthenticated || !userVerified || userId <= 0) {
+        return Promise.resolve([]);
+      }
       if (pendingTasksFetch) return pendingTasksFetch;
       const onRetryNotice = typeof opts.onRetry === 'function' ? opts.onRetry : null;
       pendingTasksFetch = (async () => {
@@ -7466,11 +8138,19 @@
         let lastErr = null;
         for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
           try {
+            const effCls = getEffectiveClassName();
             const res = await _fetchWithTimeout(
-              `/api/tasks?user_id=${userId || 0}&include_completed=1`,
+              `/api/tasks?user_id=${encodeURIComponent(userId)}&class_name=${encodeURIComponent(effCls)}&include_completed=1`,
               { cache: 'no-store' },
               attempt === 0 ? 7500 : 10000
             );
+            if (res.status === 401 || res.status === 403) {
+              const errBody = await res.json().catch(() => ({}));
+              const err = new Error(errBody.detail || `HTTP ${res.status}`);
+              err.status = res.status;
+              err.authBlocked = true;
+              throw err;
+            }
             if (!res.ok) {
               const err = new Error(`HTTP ${res.status}`);
               err.status = res.status;
@@ -7502,8 +8182,9 @@
     }
 
     function hydrateTasksFromCache() {
+      if (!userAuthenticated || !userVerified || userId <= 0) return false;
       try {
-        const raw = localStorage.getItem(`tasks_cache_${userId}`);
+        const raw = localStorage.getItem(getTasksCacheKey());
         if (!raw) return false;
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return false;
@@ -7519,6 +8200,7 @@
     }
 
     async function loadTasks(opts = {}) {
+      if (!userAuthenticated || !userVerified || userId <= 0) return;
       const isInitialSync = Boolean(opts.initial && bootCachedTasksJson);
       const container = document.getElementById('tasks-container');
       try {
@@ -7539,13 +8221,13 @@
         const freshJson = JSON.stringify(freshTasks);
 
         try {
-          localStorage.setItem(`tasks_cache_${userId}`, freshJson);
+          localStorage.setItem(getTasksCacheKey(), freshJson);
         } catch (e) {}
 
         const readChanged = mergeServerReadStateFromTasks(freshTasks);
 
-        if (wasUnsynced && !sessionStorage.getItem(`hw_user_synced_${userId}`)) {
-          syncUserInfo(true);
+        if (wasUnsynced && (!hwMediaToken || !sessionStorage.getItem(`hw_user_synced_${userId}`))) {
+          syncUserInfo(!hwMediaToken);
         }
 
         // Пропускаем лишний перерендер при первом запуске, если список и прочитанность не изменились
@@ -7561,6 +8243,10 @@
         renderWorkloadRibbon();
       } catch (err) {
         console.error("Error in loadTasks:", err);
+        if (err?.authBlocked || err?.status === 401 || err?.status === 403) {
+          syncUserInfo(true);
+          return;
+        }
         if (!isInitialSync && allTasks.length === 0 && container) {
           container.innerHTML = `
             <div class="text-center py-12 px-4 rounded-[24px] glossy-card text-slate-500 dark:text-slate-400 text-sm max-w-sm mx-auto shadow-sm">
@@ -7574,53 +8260,120 @@
     }
 
     window.addEventListener('online', () => {
-      if (!tasksSyncedFromServer && typeof loadTasks === 'function') {
+      if (userAuthenticated && userVerified && !tasksSyncedFromServer && typeof loadTasks === 'function') {
         loadTasks({ initial: Boolean(allTasks.length > 0) });
+      } else if (!userAuthenticated || !userVerified) {
+        syncUserInfo(true);
       }
     }, { passive: true });
 
-    // Синхронизация данных профиля и роли (не чаще 1 раза в 10 минут на сессию)
+    // Синхронизация данных профиля, верификации и класса
     async function syncUserInfo(force = false) {
       try {
-        const syncKey = `hw_user_synced_${userId}`;
-        const roleKey = `hw_user_role_${userId}`;
-        const cachedRole = sessionStorage.getItem(roleKey);
+        const syncKey = `hw_user_synced_${userId || 0}`;
+        const roleKey = `hw_user_role_${userId || 0}`;
+        const cachedRole = userId > 0 ? sessionStorage.getItem(roleKey) : '';
         if (cachedRole) userRole = cachedRole;
-        if (typeof syncAdminUI === 'function') syncAdminUI();
 
         const lastSync = parseInt(sessionStorage.getItem(syncKey) || '0', 10);
-        if (!force && lastSync && (Date.now() - lastSync < 600000)) {
+        if (!force && userVerified && hwMediaToken && lastSync && (Date.now() - lastSync < 600000)) {
+          updateClassContextUI();
           return;
         }
 
-        const cleanSyncNick = (userNick && userNick !== '@ученик_10а') ? userNick : null;
+        const cleanSyncNick = (userNick && !userNick.startsWith('@ученик')) ? userNick : null;
         const cleanSyncName = (userName && userName !== 'Ученик' && !String(userName).startsWith('ID ')) ? userName : null;
         const res = await fetch('/api/user/sync', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
-            user_id: userId,
+            user_id: userId || 0,
             telegram_nick: cleanSyncNick,
             full_name: cleanSyncName
           })
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.role) {
-            userRole = data.role;
-            sessionStorage.setItem(roleKey, data.role);
-            if (typeof syncAdminUI === 'function') syncAdminUI();
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            clearVerifiedProfileCache(true);
+            userAuthenticated = false;
+            userVerified = false;
+            allTasks = [];
+            showAuthGate(tg && tg.initData ? 'verify' : 'weblogin');
           }
-          sessionStorage.setItem(syncKey, String(Date.now()));
+          return;
         }
-      } catch(e) {}
+        const data = await res.json();
+        if (Array.isArray(data?.available_classes) && data.available_classes.length > 0) {
+          availableClasses = data.available_classes;
+        }
+        if (typeof data?.phone_verification_enabled === 'boolean') {
+          phoneVerificationEnabled = data.phone_verification_enabled;
+        }
+
+        if (!data?.authenticated) {
+          clearVerifiedProfileCache(true);
+          userId = Number(tgUser?.id || 0);
+          userAuthenticated = Boolean(userId > 0);
+          userVerified = false;
+          userHasPhone = false;
+          pendingAccessRequest = null;
+          allTasks = [];
+          renderTasks?.();
+          showAuthGate(userId > 0 ? 'verify' : 'weblogin');
+          return;
+        }
+
+        const prevVerified = userVerified;
+        const prevClass = userClassName;
+        const prevMediaTok = hwMediaToken;
+
+        userAuthenticated = true;
+        userId = Number(data.user_id || userId || 0);
+        if (data.role) userRole = data.role;
+        if (data.full_name && userName === 'Ученик') userName = data.full_name;
+        if (data.telegram_nick && (!userNick || userNick === '@ученик')) userNick = data.telegram_nick;
+        userVerified = Boolean(data.is_verified);
+        userHasPhone = Boolean(data.has_phone);
+        if (data.class_name) userClassName = data.class_name;
+        pendingAccessRequest = data.pending_request || null;
+        if (typeof data.media_token === 'string') hwMediaToken = data.media_token;
+
+        if (userId > 0) {
+          sessionStorage.setItem(`hw_user_role_${userId}`, userRole);
+          sessionStorage.setItem(`hw_user_synced_${userId}`, String(Date.now()));
+        }
+
+        if (!userVerified) {
+          clearVerifiedProfileCache();
+          allTasks = [];
+          renderTasks?.();
+          showAuthGate('verify');
+          return;
+        }
+
+        hideAuthGate();
+        saveVerifiedProfileCache();
+        updateClassContextUI();
+        if (typeof populateSettingsProfile === 'function') populateSettingsProfile();
+
+        const needLoad = (!prevVerified || prevClass !== userClassName || !tasksSyncedFromServer);
+        if (needLoad) {
+          const warmed = hydrateTasksFromCache();
+          loadTasks({ initial: warmed });
+          loadLeaderboard?.();
+          restoreDraftState?.();
+          if (typeof initAnalyticsTracker === 'function') initAnalyticsTracker();
+        } else if (prevMediaTok !== hwMediaToken && typeof renderTasks === 'function') {
+          renderTasks();
+        }
+      } catch(e) {
+        if (!userAuthenticated || !userVerified) {
+          showAuthGate(tg && tg.initData ? 'verify' : 'weblogin');
+        }
+      }
     }
 
-    // Мгновенное отображение кэша + фоновая актуализация с сервера
-    const hasWarmCache = hydrateTasksFromCache();
-    loadTasks({ initial: hasWarmCache });
-    syncUserInfo();
-    restoreDraftState();
+    // Первичная инициализация запускается в конце скрипта после объявления расписания и модулей
 
     // ========================================================
     // 📅 РАСПИСАНИЕ УРОКОВ 10А ИНЖ
@@ -7764,6 +8517,11 @@
     function updateScheduleQuickSummary() {
       const el = document.getElementById('schedule-quick-summary');
       if (!el) return;
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
+      if (cls !== '10-А') {
+        el.innerText = `Класс ${cls}`;
+        return;
+      }
       const pluralLessons = (n) => (n % 10 === 1 && n % 100 !== 11) ? 'урок' : ((n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'урока' : 'уроков');
       const todayIdx = getTodayDayIndex();
       if (todayIdx >= 0 && SCHEDULE_DATA[todayIdx]) {
@@ -7778,10 +8536,13 @@
     function setScheduleView(view) {
       soundFx.playTab();
       currentScheduleView = view;
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
+      const is10A = (cls === '10-А');
       const tabs = ['today', 'grid', 0, 1, 2, 3, 4, 'photo'];
       tabs.forEach(t => {
         const btn = document.getElementById(`sch-tab-${t}`);
         if (!btn) return;
+        if (t === 'photo') btn.classList.toggle('hidden', !is10A);
         if (t === view) {
           btn.className = 'py-1.5 px-3 rounded-full text-xs font-bold bg-white text-[#145594] dark:text-slate-950 transition active:scale-95 shrink-0 shadow-xs flex items-center gap-1';
         } else {
@@ -7794,6 +8555,8 @@
       const gridView = document.getElementById('schedule-grid-view');
       const subtitle = document.getElementById('schedule-subtitle');
       const toggleBtn = document.getElementById('btn-toggle-all-view');
+
+      if (!is10A && view === 'photo') view = 'today';
 
       if (view === 'photo') {
         if (dayView) dayView.classList.add('hidden');
@@ -7816,7 +8579,7 @@
           gridView.classList.remove('hidden');
           gridView.classList.add('flex');
         }
-        if (subtitle) subtitle.innerText = 'Интерактивная сетка недели';
+        if (subtitle) subtitle.innerText = is10A ? 'Интерактивная сетка недели' : `Класс ${cls}`;
         if (toggleBtn) {
           toggleBtn.innerHTML = '<span>Фото бланка</span>';
         }
@@ -7843,7 +8606,9 @@
 
         if (subtitle) {
           const isToday = targetDay === getTodayDayIndex();
-          subtitle.innerText = `${SCHEDULE_DAY_FULL[targetDay]}${isToday ? ' · Сегодня' : ''}`;
+          subtitle.innerText = is10A
+            ? `${SCHEDULE_DAY_FULL[targetDay]}${isToday ? ' · Сегодня' : ''}`
+            : `Класс ${cls} · Расписание пока не добавлено`;
         }
         renderScheduleDayView(targetDay);
       }
@@ -7869,6 +8634,15 @@
     function renderScheduleDayView(dayIdx) {
       const container = document.getElementById('schedule-day-view');
       if (!container) return;
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
+      if (cls !== '10-А') {
+        container.innerHTML = `
+          <div class="text-center py-12 px-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.05] text-slate-500 dark:text-sky-100/75 space-y-2">
+            <p class="text-sm font-extrabold text-slate-800 dark:text-white">Расписание для класса ${escapeHtml(cls)} пока не добавлено</p>
+            <p class="text-xs leading-relaxed">Сейчас в портале доступно встроенное расписание только для 10-А. Все домашние задания вашего класса работают в обычном режиме.</p>
+          </div>`;
+        return;
+      }
       const slots = SCHEDULE_DATA[dayIdx] || [];
       const isToday = dayIdx === getTodayDayIndex();
       const list = [];
@@ -8410,6 +9184,14 @@
     function renderScheduleGridView() {
       const container = document.getElementById('schedule-grid-table-container');
       if (!container) return;
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
+      if (cls !== '10-А') {
+        container.innerHTML = `
+          <div class="text-center py-12 px-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.05] text-slate-500 dark:text-sky-100/75">
+            <p class="text-sm font-extrabold text-slate-800 dark:text-white">Сетка расписания для класса ${escapeHtml(cls)} ещё не загружена</p>
+          </div>`;
+        return;
+      }
 
       const todayIdx = getTodayDayIndex();
       const dayNames = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт'];
@@ -8502,25 +9284,43 @@
 
     // Гидратация плашки лидеров из кэша сразу при старте
     try {
-      const rawLb = localStorage.getItem('hw_cache_leaderboard_v1');
-      if (rawLb) {
-        const parsedLb = JSON.parse(rawLb);
-        if (Array.isArray(parsedLb)) {
-          cachedLeaderboard = parsedLb;
-          applyLeaderboardSummary(parsedLb);
+      if (userAuthenticated && userVerified && userId > 0) {
+        const rawLb = localStorage.getItem(getLeaderboardCacheKey());
+        if (rawLb) {
+          const parsedLb = JSON.parse(rawLb);
+          if (Array.isArray(parsedLb)) {
+            cachedLeaderboard = parsedLb;
+            applyLeaderboardSummary(parsedLb);
+          }
         }
       }
     } catch (e) {}
 
     async function loadLeaderboard(force = false) {
+      if (!userAuthenticated || !userVerified || userId <= 0) return;
       const now = Date.now();
+      const cacheKey = getLeaderboardCacheKey();
+      const effCls = getEffectiveClassName();
+      if (!force && cachedLeaderboard.length === 0) {
+        try {
+          const rawLb = localStorage.getItem(cacheKey);
+          if (rawLb) {
+            const parsedLb = JSON.parse(rawLb);
+            if (Array.isArray(parsedLb)) cachedLeaderboard = parsedLb;
+          }
+        } catch (e) {}
+      }
       // Мгновенный показ из локального кэша, если запрошено повторно ранее чем через 3 минуты
       if (!force && cachedLeaderboard.length > 0 && (now - lastLeaderboardFetch < 180000)) {
         renderLeaderboardModal(cachedLeaderboard);
         return;
       }
       try {
-        const url = force ? '/api/leaderboard?class_name=10-%D0%90&refresh=true' : '/api/leaderboard?class_name=10-%D0%90';
+        const clsParam = encodeURIComponent(effCls);
+        const uidParam = encodeURIComponent(userId);
+        const url = force
+          ? `/api/leaderboard?user_id=${uidParam}&class_name=${clsParam}&refresh=true`
+          : `/api/leaderboard?user_id=${uidParam}&class_name=${clsParam}`;
         const res = await fetch(url);
         if (!res.ok) return;
         const data = await res.json();
@@ -8528,7 +9328,7 @@
         cachedLeaderboard = list;
         lastLeaderboardFetch = now;
         try {
-          localStorage.setItem('hw_cache_leaderboard_v1', JSON.stringify(list));
+          localStorage.setItem(cacheKey, JSON.stringify(list));
         } catch (e) {}
 
         applyLeaderboardSummary(list);
@@ -9221,6 +10021,9 @@
       }
       if (typeof updatePwaInstallUI === 'function') {
         updatePwaInstallUI();
+      }
+      if (typeof updateClassContextUI === 'function') {
+        updateClassContextUI();
       }
       if (typeof syncAdminUI === 'function') {
         syncAdminUI();
@@ -9917,7 +10720,7 @@
       } catch (e) {}
     }
 
-    const CLIENT_APP_VERSION = 'v1.0.19';
+    const CLIENT_APP_VERSION = 'v1.0.21';
 
     function registerPwaServiceWorker() {
       if (!('serviceWorker' in navigator)) {
@@ -10046,7 +10849,14 @@
 
       const classBadge = document.getElementById('settings-profile-class-badge');
       if (classBadge) {
-        classBadge.textContent = effectiveAdmin ? '10-А · Админ' : '10-А инж';
+        const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
+        if (effectiveAdmin) {
+          classBadge.textContent = `${cls} · Админ`;
+        } else if (userRole === 'moderator') {
+          classBadge.textContent = `${cls} · Староста`;
+        } else {
+          classBadge.textContent = (cls === '10-А') ? '10-А инж' : cls;
+        }
       }
     }
 
@@ -10194,6 +11004,7 @@
       maxQueue: 40,
 
       isExcludedUser() {
+        if (!userAuthenticated || !userVerified) return true;
         if (typeof isRealAdmin === 'function' && isRealAdmin()) return true;
         const uid = Number(userId) || 0;
         if (uid <= 0 || uid === 12345 || uid === 999999999 || uid === 1087968824) return true;
@@ -11203,17 +12014,29 @@
       }
     }
 
-    syncAdminUI();
+    // Безопасный старт: все модули и расписание уже инициализированы
+    updateClassContextUI();
+    if (userAuthenticated && userVerified && userId > 0) {
+      hideAuthGate();
+      const hasWarmCache = hydrateTasksFromCache();
+      loadTasks({ initial: hasWarmCache });
+      syncUserInfo(!hwMediaToken);
+      restoreDraftState();
+    } else {
+      showAuthGate('loading');
+      syncUserInfo(true);
+    }
     syncOfflineBanner();
     updatePwaInstallUI();
     registerPwaServiceWorker();
     handlePwaLaunchAction();
-
-    // Инициализация сводки расписания и запуск фоновых эффектов без задержек
-    updateScheduleQuickSummary();
     let _lastTasksResumeSyncMs = Date.now();
     const syncAppOnResume = () => {
       if (document.hidden) return;
+      if (!userAuthenticated || !userVerified || userId <= 0) {
+        if (typeof syncUserInfo === 'function') syncUserInfo(true);
+        return;
+      }
       syncCommentReadStateFromServer(false);
       const now = Date.now();
       if ((now - _lastTasksResumeSyncMs) >= 15000 && typeof loadTasks === 'function') {
@@ -11224,13 +12047,17 @@
     document.addEventListener('visibilitychange', syncAppOnResume, { passive: true });
     window.addEventListener('focus', syncAppOnResume, { passive: true });
     setInterval(() => {
-      if (!document.hidden) syncCommentReadStateFromServer(false);
+      if (!document.hidden && userAuthenticated && userVerified && userId > 0) {
+        syncCommentReadStateFromServer(false);
+      }
     }, 30000);
 
     const runPostPaintTasks = () => {
       initAutumnLeavesEngine();
-      loadLeaderboard();
-      initAnalyticsTracker();
+      if (userAuthenticated && userVerified && userId > 0) {
+        loadLeaderboard();
+        initAnalyticsTracker();
+      }
     };
     if ('requestIdleCallback' in window) {
       requestIdleCallback(runPostPaintTasks, { timeout: 300 });

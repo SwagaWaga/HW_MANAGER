@@ -1,4 +1,4 @@
-const SW_VERSION = 'v1.0.19';
+const SW_VERSION = 'v1.0.21';
 const SHELL_CACHE = `hw-portal-shell-${SW_VERSION}`;
 const RUNTIME_CACHE = `hw-portal-runtime-${SW_VERSION}`;
 const API_CACHE = `hw-portal-api-${SW_VERSION}`;
@@ -171,13 +171,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // 0. Файловые загрузки, админ-аналитика и Range-запросы не перехватываются SW
+  // 0. Авторизация, файловые загрузки, админ-аналитика и Range-запросы не перехватываются SW
   if (
     url.origin === self.location.origin &&
     (
+      url.pathname === '/auth' ||
+      url.pathname.startsWith('/api/auth/') ||
       url.pathname.startsWith('/api/admin/') ||
       url.pathname.startsWith('/api/analytics/') ||
       url.pathname === '/api/app-version' ||
+      url.pathname === '/api/user/sync' ||
       url.pathname.endsWith('/download') ||
       url.searchParams.get('download') === '1' ||
       request.headers.has('range')
