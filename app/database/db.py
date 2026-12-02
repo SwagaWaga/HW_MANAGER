@@ -571,11 +571,13 @@ def get_tasks_with_details(user_id: int, class_name: str = '10-А', include_comp
         return []
     task_ids = [r["id"] for r in rows]
     materials_by_task, comments_count_by_task = get_materials_and_comments_batch(task_ids)
+    last_comments_by_task = get_last_comments_batch(task_ids)
     results = []
     for row in rows:
         task_dict = dict(row)
         task_dict["materials"] = materials_by_task.get(row["id"], [])
         task_dict["comments_count"] = comments_count_by_task.get(row["id"], 0)
+        task_dict["last_comment"] = last_comments_by_task.get(row["id"])
         results.append(task_dict)
     return results
 
@@ -1396,18 +1398,29 @@ def get_upcoming_tasks_for_subject(
 # КОММЕНТАРИИ К ДОМАШНИМ ЗАДАНИЯМ (TASK COMMENTS)
 # ─────────────────────────────────────────────────────────────
 
+def _normalize_comment_ts(val: Optional[str]) -> str:
+    s = str(val or "").strip()
+    if not s:
+        return ""
+    if len(s) == 19 and s[10] == " ":
+        return s.replace(" ", "T") + "Z"
+    return s
+
+
 def add_task_comment(task_id: int, user_id: int, text: str, author_name: Optional[str] = None, author_nick: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Добавляет новый комментарий к заданию."""
     res_supa = None
     if is_using_supabase():
         res_supa = supabase_db.add_task_comment(task_id, user_id, text, author_name, author_nick)
 
+    from datetime import datetime as _dt, timezone as _tz
+    now_iso = (res_supa or {}).get("created_at") or _dt.now(_tz.utc).isoformat()
     try:
         conn = sqlite3.connect(DB_NAME, timeout=15.0)
         cursor = conn.cursor()
         cursor.execute(
-            "INSERT INTO task_comments (task_id, user_id, author_name, author_nick, text) VALUES (?, ?, ?, ?, ?)",
-            (task_id, user_id, author_name or "", author_nick or "", text.strip())
+            "INSERT INTO task_comments (task_id, user_id, author_name, author_nick, text, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (task_id, user_id, author_name or "", author_nick or "", text.strip(), now_iso)
         )
         local_id = cursor.lastrowid
         conn.commit()
@@ -1424,7 +1437,7 @@ def add_task_comment(task_id: int, user_id: int, text: str, author_name: Optiona
             "author_name": author_name or "",
             "author_nick": author_nick or f"@{user_id}",
             "author_role": "student",
-            "created_at": ""
+            "created_at": now_iso
         }
     except Exception as e:
         logger.error(f"Error in SQLite add_task_comment: {e}")
@@ -1453,7 +1466,11 @@ def get_task_comments(task_id: int) -> List[Dict[str, Any]]:
         """
         cursor.execute(sql, (task_id,))
         rows = cursor.fetchall()
-        comments = [dict(r) for r in rows]
+        comments = []
+        for r in rows:
+            item = dict(r)
+            item["created_at"] = _normalize_comment_ts(item.get("created_at"))
+            comments.append(item)
         conn.close()
         return comments
     except Exception as e:
@@ -1487,6 +1504,44 @@ def get_comments_count_batch(task_ids: List[int]) -> Dict[int, int]:
     except Exception as e:
         logger.error(f"Error in SQLite get_comments_count_batch: {e}")
         return {tid: 0 for tid in task_ids}
+
+
+def get_last_comments_batch(task_ids: List[int]) -> Dict[int, Optional[Dict[str, Any]]]:
+    """Возвращает последний комментарий для каждого task_id для превью и сортировки в обсуждениях."""
+    if not task_ids:
+        return {}
+    result: Dict[int, Optional[Dict[str, Any]]] = {tid: None for tid in task_ids}
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        placeholders = ",".join("?" for _ in task_ids)
+        sql = f"""
+            SELECT c.id, c.task_id, c.user_id, c.text, c.created_at,
+                   COALESCE(NULLIF(c.author_name, ''), u.full_name, u.telegram_nick, 'Ученик') as author_name
+            FROM task_comments c
+            LEFT JOIN users u ON c.user_id = u.id
+            WHERE c.task_id IN ({placeholders})
+            ORDER BY c.id ASC
+        """
+        cursor.execute(sql, task_ids)
+        for r in cursor.fetchall():
+            t_id = r["task_id"]
+            text_val = str(r["text"] or "").strip()
+            has_photo = text_val.startswith("[PHOTO]") or text_val.startswith("📷")
+            result[t_id] = {
+                "id": r["id"],
+                "user_id": r["user_id"],
+                "author_name": str(r["author_name"] or "").strip(),
+                "text": text_val,
+                "has_photo": has_photo,
+                "created_at": _normalize_comment_ts(r["created_at"]),
+            }
+        conn.close()
+        return result
+    except Exception as e:
+        logger.error(f"Error in SQLite get_last_comments_batch: {e}")
+        return result
 
 def delete_task_comment(comment_id: Any, user_id: int = 0) -> bool:
     """Удаляет комментарий (с обязательной проверкой авторства/админа)."""

@@ -448,7 +448,7 @@ def _get_cached_feed_and_completions(
                 return res.data or []
 
             def _fetch_materials_plain():
-                res = client.table("task_materials").select("id, task_id, caption, uploader_id").order("id").execute()
+                res = client.table("task_materials").select("id, task_id, caption, uploader_id, created_at").order("id").execute()
                 return res.data or []
 
             def _fetch_users_plain():
@@ -541,6 +541,7 @@ def _get_cached_feed_and_completions(
 
                     materials_by_task: Dict[int, List[Dict[str, Any]]] = {tid: [] for tid in task_id_set}
                     comment_counts: Dict[int, int] = {tid: 0 for tid in task_id_set}
+                    last_comments_by_task: Dict[int, Optional[Dict[str, Any]]] = {tid: None for tid in task_id_set}
                     for row in mats_rows:
                         t_id = row["task_id"]
                         if t_id not in task_id_set:
@@ -548,6 +549,33 @@ def _get_cached_feed_and_completions(
                         caption = row.get("caption") or ""
                         if caption.startswith("[COMMENT]"):
                             comment_counts[t_id] = comment_counts.get(t_id, 0) + 1
+                            raw_json = caption[9:]
+                            try:
+                                cdata = json.loads(raw_json)
+                                if not isinstance(cdata, dict):
+                                    cdata = {"text": str(raw_json)}
+                            except Exception:
+                                cdata = {"text": raw_json}
+                            up_id = row.get("uploader_id")
+                            u_info = users_map.get(up_id) or {}
+                            c_text = str(cdata.get("text") or "").strip()
+                            c_has_photo = bool(
+                                cdata.get("photo")
+                                or cdata.get("photo_url")
+                                or cdata.get("has_photo")
+                                or c_text.startswith("[PHOTO]")
+                                or c_text.startswith("📷")
+                            )
+                            c_author = str(cdata.get("author_name") or u_info.get("full_name") or u_info.get("telegram_nick") or "").strip()
+                            c_time = str(cdata.get("created_at") or row.get("created_at") or "").strip()
+                            last_comments_by_task[t_id] = {
+                                "id": row.get("id"),
+                                "user_id": up_id,
+                                "author_name": c_author,
+                                "text": c_text,
+                                "has_photo": c_has_photo,
+                                "created_at": c_time,
+                            }
                             continue
                         up_id = row.get("uploader_id")
                         u_info = users_map.get(up_id) or {}
@@ -566,6 +594,7 @@ def _get_cached_feed_and_completions(
                         "tasks": base_tasks,
                         "materials": materials_by_task,
                         "comments_count": comment_counts,
+                        "last_comments": last_comments_by_task,
                     }
                     with _CACHE_LOCK:
                         _TASKS_FEED_CACHE[norm_cls] = new_feed
@@ -605,6 +634,7 @@ def get_pending_tasks_with_details(
     results: List[Dict[str, Any]] = []
     mats_map = feed["materials"]
     cmts_map = feed["comments_count"]
+    last_cmts_map = feed.get("last_comments") or {}
     for t in feed["tasks"]:
         tid = t["id"]
         is_done = tid in completed_ids
@@ -614,6 +644,7 @@ def get_pending_tasks_with_details(
         item["completed"] = is_done
         item["materials"] = list(mats_map.get(tid, []))
         item["comments_count"] = cmts_map.get(tid, 0)
+        item["last_comment"] = last_cmts_map.get(tid)
         results.append(item)
     return results
 

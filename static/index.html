@@ -293,8 +293,8 @@
   <!-- АППАРАТНЫЙ ФОН ПРИЛОЖЕНИЯ (ВЫДЕЛЕННЫЙ GPU LAYER) -->
   <div id="app-bg"></div>
 
-  <!-- ХОЛСТ ОСЕННИХ ЛИСТЬЕВ (ОТКЛЮЧЁН ПО УМОЛЧАНИЮ, ВКЛЮЧАЕТСЯ В НАСТРОЙКАХ) -->
-  <canvas id="autumn-leaves-canvas" class="fixed inset-0 pointer-events-none" style="z-index: 0; width: 100vw; height: 100vh;"></canvas>
+  <!-- ХОЛСТ СЕЗОННОЙ АНИМАЦИИ ФОНА (ОТКЛЮЧЁН ПО УМОЛЧАНИЮ, ВКЛЮЧАЕТСЯ В НАСТРОЙКАХ) -->
+  <canvas id="autumn-leaves-canvas" class="fixed inset-0 pointer-events-none" style="z-index: 0; width: 100vw; height: 100vh; display: none;"></canvas>
 
   <!-- ======================================================== -->
   <!-- МИНИМАЛИСТИЧНАЯ ШАПКА И УЛЬТРА-ЧИСТЫЙ ВЕРХ               -->
@@ -313,7 +313,7 @@
             <span id="header-class-label">10-А</span>
             <select id="admin-class-select" onchange="onAdminClassSwitch(this.value)" title="Переключить класс (Админ)" class="hidden bg-white/15 hover:bg-white/25 text-white text-[10.5px] font-bold rounded-full px-2 py-0.5 border border-white/20 outline-none cursor-pointer"></select>
             <span>·</span>
-            <span id="school-date" class="capitalize"></span>
+            <span id="school-date"></span>
           </p>
         </div>
       </div>
@@ -350,10 +350,10 @@
     <div id="hero-progress-card" class="hybrid-hero rounded-[20px] px-4 py-2.5 flex items-center justify-between gap-3 mb-2.5">
       <div class="flex-1 min-w-0">
         <h2 id="hero-title" class="text-[14.5px] sm:text-[15px] font-extrabold text-white leading-tight tracking-tight">
-          Прогресс недели
+          За неделю
         </h2>
         <p id="hero-stat-text" class="text-[11.5px] text-white/75 mt-0.5 font-medium truncate">
-          Загрузка выполнения...
+          Загрузка...
         </p>
       </div>
 
@@ -479,8 +479,8 @@
       <div class="bg-gradient-to-b from-[#2d86d8] to-[#1e64ad] dark:from-[#164473] dark:to-[#0f2c4d] text-white px-5 pt-4 pb-3.5 shrink-0">
         <div class="flex justify-between items-center gap-3">
           <div class="min-w-0">
-            <h2 id="schedule-modal-title" class="text-[17px] font-extrabold tracking-tight text-white truncate">Расписание 10-А</h2>
-            <p class="text-[11px] text-white/75 truncate mt-0.5" id="schedule-subtitle">2026/2027 уч. год</p>
+            <h2 id="schedule-modal-title" class="text-[17px] font-extrabold tracking-tight text-white truncate">Расписание</h2>
+            <p class="hidden text-[11px] text-white/75 truncate mt-0.5" id="schedule-subtitle"></p>
           </div>
           <span class="hidden" id="schedule-quick-summary">Уроки</span>
         </div>
@@ -515,7 +515,7 @@
             <div class="relative rounded-2xl overflow-hidden bg-[#f4f7fc] dark:bg-white/[0.06] group cursor-pointer" onclick="openSchedulePhotoFullscreen()">
               <img
                 src="/static/schedule_10a.webp"
-                alt="Оригинальное расписание 10А инж"
+                alt="Оригинальное расписание 10-А"
                 class="w-full h-auto object-contain rounded-2xl active:scale-[0.99] transition"
               />
               <div class="absolute bottom-3 right-3 bg-slate-950/75 text-white px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 shadow-md">
@@ -534,8 +534,8 @@
 
           <!-- ВИД 3: ИНТЕРАКТИВНАЯ СЕТКА ВСЕЙ НЕДЕЛИ -->
           <div id="schedule-grid-view" class="hidden flex-col">
-            <div class="overflow-x-auto no-scrollbar pb-2 pt-0.5">
-              <div id="schedule-grid-table-container" class="min-w-[680px]">
+            <div class="overflow-x-auto thin-scroll -mx-1 px-1 pb-2 pt-0.5">
+              <div id="schedule-grid-table-container" class="w-max min-w-full pr-1">
                 <!-- Генерируется через JS -->
               </div>
             </div>
@@ -544,9 +544,9 @@
 
         <!-- Закрепленная нижняя панель -->
         <div class="px-5 py-3 flex items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-sky-100/60 shrink-0">
-          <span class="truncate">Нажмите на урок для просмотра Д/З</span>
+          <span class="truncate">Нажмите на урок</span>
           <button onclick="toggleScheduleMode()" id="btn-toggle-all-view" class="px-3 py-1 rounded-full bg-[#eef3fa] dark:bg-white/[0.10] text-[#145594] dark:text-sky-200 font-bold hover:bg-[#2077cf] hover:text-white transition shrink-0 active:scale-95">
-            <span>Сетка недели</span>
+            <span>Неделя</span>
           </button>
         </div>
       </div>
@@ -901,14 +901,9 @@
   <section id="notif-modal" class="hidden pb-2">
     <div class="modal-sheet bg-white dark:bg-[#102642] text-slate-900 dark:text-white w-full rounded-[24px] border border-white/15 shadow-lg flex flex-col overflow-hidden">
 
-      <!-- Шапка настроек -->
+      <!-- Шапка профиля -->
       <div class="px-5 pt-4 pb-3.5 border-b border-slate-100 dark:border-white/[0.08] shrink-0">
-        <div class="flex justify-between items-center gap-3">
-          <div class="min-w-0">
-            <h2 class="text-base font-extrabold tracking-tight truncate">Профиль и настройки</h2>
-            <p class="text-[11.5px] text-slate-500 dark:text-sky-100/70 truncate">Аккаунт, рейтинг, уведомления и оформление</p>
-          </div>
-        </div>
+        <h2 class="text-base font-extrabold tracking-tight truncate">Профиль</h2>
 
         <!-- Сегментированная панель подвкладок -->
         <div class="flex items-center gap-1 p-1 mt-3 bg-[#eef3fa] dark:bg-white/[0.08] rounded-full">
@@ -930,151 +925,62 @@
         <!-- ================= ВКЛАДКА 1: НАПОМИНАНИЯ ================= -->
         <div id="settings-pane-notifs" class="space-y-4">
           <!-- Индикатор автосохранения -->
-          <div id="notif-saved-badge" class="hidden opacity-0 transition-opacity duration-300 py-2 px-3.5 rounded-2xl bg-emerald-500/12 flex items-center justify-between">
-            <div class="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
-              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>Настройки сохранены</span>
-            </div>
-            <span class="text-[10.5px] text-emerald-700 dark:text-emerald-300 font-semibold">Синхронизировано</span>
+          <div id="notif-saved-badge" class="hidden opacity-0 transition-opacity duration-300 py-1.5 px-3 rounded-xl bg-emerald-500/12 flex items-center gap-2 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span>Сохранено</span>
           </div>
 
-          <!-- МАСТЕР-БАННЕР СТАТУСА -->
-          <div class="p-3.5 rounded-2xl bg-[#eef6ff] dark:bg-sky-500/[0.12] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div class="min-w-0">
-              <span id="notif-summary-text" class="text-xs font-extrabold block text-slate-900 dark:text-white truncate">Ежедневно в 18:00</span>
-              <span class="text-[11px] text-slate-500 dark:text-sky-100/70 block truncate mt-0.5">Авто-уведомление в Telegram</span>
+          <!-- ГЛАВНЫЙ ПЕРЕКЛЮЧАТЕЛЬ -->
+          <div class="p-3.5 rounded-2xl bg-[#eef6ff] dark:bg-sky-500/[0.12] flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-full bg-[#2077cf]/12 dark:bg-sky-400/15 text-[#2077cf] dark:text-sky-300 flex items-center justify-center shrink-0">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-[18px] h-[18px]"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              </div>
+              <div class="min-w-0">
+                <span class="text-xs font-extrabold text-slate-900 dark:text-white block truncate">Напоминания</span>
+                <span class="text-[11px] text-slate-500 dark:text-sky-100/70 block truncate">В Telegram</span>
+              </div>
             </div>
-            <div class="flex items-center gap-1.5 self-end sm:self-auto shrink-0">
-              <button type="button" onclick="toggleAllNotifs(true)" class="px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-[#2077cf] hover:bg-[#1a66b5] text-white transition active:scale-95">Включить</button>
-              <button type="button" onclick="toggleAllNotifs(false)" class="px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-white dark:bg-white/[0.10] text-slate-700 dark:text-white hover:text-[#e04322] transition active:scale-95">Пауза</button>
-            </div>
+            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+              <input type="checkbox" id="notif-toggle-master" onchange="toggleMasterNotifs(this.checked)" class="sr-only peer" checked>
+              <div class="settings-switch-track w-10 h-[22px] bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-white/20 peer-checked:after:translate-x-[18px] after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-4 after:w-4 after:shadow-xs after:transition-all peer-checked:bg-[#22c55e]"></div>
+            </label>
           </div>
 
-          <!-- СЕКЦИЯ 1: ЕЖЕДНЕВНОЕ АВТО-УВЕДОМЛЕНИЕ -->
-          <div class="space-y-2">
-            <div class="flex items-center justify-between px-1">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-sky-100/55">Авто-уведомление</span>
-              <button type="button" onclick="resetNotifsToDefault()" class="text-[11px] font-bold text-[#2077cf] dark:text-sky-300 hover:underline transition active:scale-95 flex items-center gap-1">
-                <span>Сбросить</span>
-              </button>
-            </div>
-
-            <div class="rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] overflow-hidden">
-              <div class="flex items-center justify-between p-3.5">
-                <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-9 h-9 rounded-full bg-[#2077cf]/12 dark:bg-sky-400/15 text-[#2077cf] dark:text-sky-300 flex items-center justify-center shrink-0">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-[18px] h-[18px]"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-                  </div>
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
-                      <span class="px-1.5 py-0.5 rounded-md bg-[#2077cf]/12 text-[#145594] dark:bg-sky-400/20 dark:text-sky-200 font-mono font-bold text-[10.5px]">18:00</span>
-                      <span class="text-xs font-bold text-slate-900 dark:text-white truncate">Ежедневная сводка Д/З</span>
-                    </div>
-                    <span class="text-[10.5px] text-slate-500 dark:text-sky-100/65 block mt-0.5">Asia/Tashkent · раз в день</span>
-                  </div>
-                </div>
-                <label class="relative inline-flex items-center cursor-pointer shrink-0 ml-2">
-                  <input type="checkbox" id="notif-toggle-18" onchange="toggleNotifPref('18')" class="sr-only peer" checked>
-                  <div class="settings-switch-track w-10 h-[22px] bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-white/20 peer-checked:after:translate-x-[18px] after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-4 after:w-4 after:shadow-xs after:transition-all peer-checked:bg-[#22c55e]"></div>
-                </label>
+          <!-- СЕКЦИЯ: ВРЕМЯ -->
+          <div id="notif-times-section" class="space-y-2 transition-opacity duration-200">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-sky-100/55 px-1 block">Время</span>
+            <div class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06]">
+              <div id="notif-time-chips" class="flex flex-wrap items-center gap-1.5">
+                <!-- Генерируется через renderNotifTimeChips() + кнопка + Своё -->
+              </div>
+              <div id="custom-time-picker-row" class="hidden mt-2.5 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center gap-2">
+                <input
+                  type="time"
+                  id="custom-time-native-input"
+                  value="19:00"
+                  onkeydown="if(event.key==='Enter'){event.preventDefault();confirmCustomTimePicker();}else if(event.key==='Escape'){closeCustomTimePicker();}"
+                  aria-label="Выбрать своё время"
+                  class="flex-1 min-w-0 px-3 py-1.5 rounded-full text-xs font-mono font-bold bg-white dark:bg-white/[0.10] text-slate-900 dark:text-white border border-slate-200/80 dark:border-white/[0.14] focus:outline-none focus:border-[#2077cf] [color-scheme:light] dark:[color-scheme:dark]"
+                >
+                <button type="button" id="custom-time-confirm-btn" onclick="confirmCustomTimePicker()" class="px-3.5 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold active:scale-95 transition shrink-0">Добавить</button>
+                <button type="button" id="custom-time-cancel-btn" onclick="closeCustomTimePicker()" aria-label="Закрыть" class="w-7 h-7 rounded-full bg-slate-200/70 hover:bg-slate-300/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-500 dark:text-sky-100/70 flex items-center justify-center text-xs font-bold active:scale-90 transition shrink-0">✕</button>
               </div>
             </div>
           </div>
 
-          <!-- СЕКЦИЯ 2: СВОЁ ПЕРСОНАЛЬНОЕ ВРЕМЯ -->
-          <div class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-3">
-            <div class="min-w-0">
-              <span class="text-xs font-extrabold text-slate-900 dark:text-white block">Своё время</span>
-              <p class="text-[11px] text-slate-500 dark:text-sky-100/65 mt-0.5">Дополнительные напоминания к 18:00</p>
-            </div>
-
-            <!-- Активные кастомные времена -->
-            <div id="custom-times-list" class="flex flex-wrap gap-1.5 min-h-[28px] items-center"></div>
-
-            <!-- Цифровой регулятор времени -->
-            <div class="p-3 rounded-2xl bg-white dark:bg-[#0d1f36]">
-              <div class="flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap">
-                <div class="flex items-center gap-2 mx-auto sm:mx-0">
-                  <!-- ЧАСЫ -->
-                  <div class="flex flex-col items-center">
-                    <button type="button" onclick="adjustCustomTimeHour(1)" class="w-14 h-6 rounded-t-xl bg-[#f4f7fc] dark:bg-white/[0.08] hover:bg-[#2077cf] hover:text-white text-slate-700 dark:text-white flex items-center justify-center transition active:scale-95">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="w-3 h-3"><polyline points="18 15 12 9 6 15"/></svg>
-                    </button>
-                    <div class="w-14 h-9 bg-[#eef3fa]/60 dark:bg-white/[0.04] flex items-center justify-center">
-                      <span id="custom-time-hour" class="text-lg font-mono font-extrabold text-slate-900 dark:text-white tracking-wider tabular-nums">07</span>
-                    </div>
-                    <button type="button" onclick="adjustCustomTimeHour(-1)" class="w-14 h-6 rounded-b-xl bg-[#f4f7fc] dark:bg-white/[0.08] hover:bg-[#2077cf] hover:text-white text-slate-700 dark:text-white flex items-center justify-center transition active:scale-95">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="w-3 h-3"><polyline points="6 9 12 15 18 9"/></svg>
-                    </button>
-                  </div>
-
-                  <span class="text-lg font-black text-[#2077cf] dark:text-sky-300 select-none">:</span>
-
-                  <!-- МИНУТЫ -->
-                  <div class="flex flex-col items-center">
-                    <button type="button" onclick="adjustCustomTimeMinute(5)" class="w-14 h-6 rounded-t-xl bg-[#f4f7fc] dark:bg-white/[0.08] hover:bg-[#2077cf] hover:text-white text-slate-700 dark:text-white flex items-center justify-center transition active:scale-95">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="w-3 h-3"><polyline points="18 15 12 9 6 15"/></svg>
-                    </button>
-                    <div class="w-14 h-9 bg-[#eef3fa]/60 dark:bg-white/[0.04] flex items-center justify-center">
-                      <span id="custom-time-min" class="text-lg font-mono font-extrabold text-slate-900 dark:text-white tracking-wider tabular-nums">30</span>
-                    </div>
-                    <button type="button" onclick="adjustCustomTimeMinute(-5)" class="w-14 h-6 rounded-b-xl bg-[#f4f7fc] dark:bg-white/[0.08] hover:bg-[#2077cf] hover:text-white text-slate-700 dark:text-white flex items-center justify-center transition active:scale-95">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="w-3 h-3"><polyline points="6 9 12 15 18 9"/></svg>
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Быстрые минуты + Добавить -->
-                <div class="flex flex-col gap-1.5 flex-1 min-w-[130px]">
-                  <div class="grid grid-cols-4 sm:grid-cols-2 gap-1">
-                    <button type="button" onclick="setCustomTimeMinute(0)" class="py-1 rounded-lg text-[10.5px] font-mono font-bold bg-[#f4f7fc] dark:bg-white/[0.08] text-slate-700 dark:text-white hover:bg-[#2077cf] hover:text-white transition active:scale-95">:00</button>
-                    <button type="button" onclick="setCustomTimeMinute(15)" class="py-1 rounded-lg text-[10.5px] font-mono font-bold bg-[#f4f7fc] dark:bg-white/[0.08] text-slate-700 dark:text-white hover:bg-[#2077cf] hover:text-white transition active:scale-95">:15</button>
-                    <button type="button" onclick="setCustomTimeMinute(30)" class="py-1 rounded-lg text-[10.5px] font-mono font-bold bg-[#f4f7fc] dark:bg-white/[0.08] text-slate-700 dark:text-white hover:bg-[#2077cf] hover:text-white transition active:scale-95">:30</button>
-                    <button type="button" onclick="setCustomTimeMinute(45)" class="py-1 rounded-lg text-[10.5px] font-mono font-bold bg-[#f4f7fc] dark:bg-white/[0.08] text-slate-700 dark:text-white hover:bg-[#2077cf] hover:text-white transition active:scale-95">:45</button>
-                  </div>
-                  <button type="button" onclick="addCustomTimeFromStepper()" class="w-full py-2 px-3 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="w-3.5 h-3.5 shrink-0"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    <span>Добавить</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Пресеты в 1 касание -->
-            <div>
-              <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-sky-100/50 block mb-1.5 px-0.5">Быстрые пресеты</span>
-              <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 pr-4 scroll-fade-x no-scrollbar">
-                <button type="button" id="quick-time-btn-0700" onclick="toggleQuickCustomTime('07:00')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white hover:text-[#2077cf] transition active:scale-95 shrink-0">+ 07:00</button>
-                <button type="button" id="quick-time-btn-1430" onclick="toggleQuickCustomTime('14:30')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white hover:text-[#2077cf] transition active:scale-95 shrink-0">+ 14:30</button>
-                <button type="button" id="quick-time-btn-1500" onclick="toggleQuickCustomTime('15:00')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white hover:text-[#2077cf] transition active:scale-95 shrink-0">+ 15:00</button>
-                <button type="button" id="quick-time-btn-1900" onclick="toggleQuickCustomTime('19:00')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white hover:text-[#2077cf] transition active:scale-95 shrink-0">+ 19:00</button>
-                <button type="button" id="quick-time-btn-2000" onclick="toggleQuickCustomTime('20:00')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white hover:text-[#2077cf] transition active:scale-95 shrink-0">+ 20:00</button>
-                <button type="button" id="quick-time-btn-2100" onclick="toggleQuickCustomTime('21:00')" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white hover:text-[#2077cf] transition active:scale-95 shrink-0">+ 21:00</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- СЕКЦИЯ 3: КАКИЕ Д/З НАПОМИНАТЬ -->
-          <div class="space-y-2">
-            <div class="flex items-center justify-between px-1">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-sky-100/55">Категории дедлайнов</span>
-              <div class="flex items-center gap-1">
-                <button type="button" onclick="setNotifTasksPreset('all')" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-[#eef3fa] dark:bg-white/10 text-slate-700 dark:text-white hover:bg-[#2077cf] hover:text-white active:scale-95 transition">Все</button>
-                <button type="button" onclick="setNotifTasksPreset('urgent')" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-[#eef3fa] dark:bg-white/10 text-slate-700 dark:text-white hover:bg-[#2077cf] hover:text-white active:scale-95 transition">Срочные</button>
-              </div>
-            </div>
+          <!-- СЕКЦИЯ: О ЧЁМ НАПОМИНАТЬ -->
+          <div id="notif-cats-section" class="space-y-2 transition-opacity duration-200">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-sky-100/55 px-1 block">О чём напоминать</span>
 
             <div class="rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] divide-y divide-slate-200/50 dark:divide-white/[0.06] overflow-hidden">
-              <!-- На сегодня -->
+              <!-- Сегодня -->
               <div class="flex items-center justify-between p-3">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <div class="w-8 h-8 rounded-full bg-rose-500/12 text-[#e04322] dark:text-rose-300 flex items-center justify-center shrink-0">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
                   </div>
-                  <div class="min-w-0">
-                    <span class="text-xs font-bold block text-slate-900 dark:text-white">На сегодня</span>
-                    <span class="text-[10.5px] text-slate-500 dark:text-sky-100/65">Срочные задания этого дня</span>
-                  </div>
+                  <span class="text-xs font-bold text-slate-900 dark:text-white truncate">Сегодня</span>
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer shrink-0 ml-2">
                   <input type="checkbox" id="notif-toggle-today" onchange="toggleNotifPref('today')" class="sr-only peer" checked>
@@ -1082,16 +988,13 @@
                 </label>
               </div>
 
-              <!-- На завтра -->
+              <!-- Завтра -->
               <div class="flex items-center justify-between p-3">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <div class="w-8 h-8 rounded-full bg-emerald-500/12 text-[#16a34a] dark:text-emerald-300 flex items-center justify-center shrink-0">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
                   </div>
-                  <div class="min-w-0">
-                    <span class="text-xs font-bold block text-slate-900 dark:text-white">На завтра</span>
-                    <span class="text-[10.5px] text-slate-500 dark:text-sky-100/65">Уроки на следующий день</span>
-                  </div>
+                  <span class="text-xs font-bold text-slate-900 dark:text-white truncate">Завтра</span>
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer shrink-0 ml-2">
                   <input type="checkbox" id="notif-toggle-tomorrow" onchange="toggleNotifPref('tomorrow')" class="sr-only peer" checked>
@@ -1105,10 +1008,7 @@
                   <div class="w-8 h-8 rounded-full bg-[#2077cf]/12 text-[#2077cf] dark:text-sky-300 flex items-center justify-center shrink-0">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                   </div>
-                  <div class="min-w-0">
-                    <span class="text-xs font-bold block text-slate-900 dark:text-white">За 2 дня</span>
-                    <span class="text-[10.5px] text-slate-500 dark:text-sky-100/65">Заблаговременная подготовка</span>
-                  </div>
+                  <span class="text-xs font-bold text-slate-900 dark:text-white truncate">За 2 дня</span>
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer shrink-0 ml-2">
                   <input type="checkbox" id="notif-toggle-2days" onchange="toggleNotifPref('2days')" class="sr-only peer" checked>
@@ -1116,16 +1016,13 @@
                 </label>
               </div>
 
-              <!-- Просроченные -->
+              <!-- Долги -->
               <div class="flex items-center justify-between p-3">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <div class="w-8 h-8 rounded-full bg-amber-500/12 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                   </div>
-                  <div class="min-w-0">
-                    <span class="text-xs font-bold block text-slate-900 dark:text-white">Просроченные</span>
-                    <span class="text-[10.5px] text-slate-500 dark:text-sky-100/65">Несданные долги и хвосты</span>
-                  </div>
+                  <span class="text-xs font-bold text-slate-900 dark:text-white truncate">Долги</span>
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer shrink-0 ml-2">
                   <input type="checkbox" id="notif-toggle-overdue" onchange="toggleNotifPref('overdue')" class="sr-only peer" checked>
@@ -1136,17 +1033,17 @@
           </div>
         </div>
 
-        <!-- ================= ВКЛАДКА 2: ОФОРМЛЕНИЕ И ЗВУК ================= -->
+        <!-- ================= ВКЛАДКА 2: ВИД И ЗВУК ================= -->
         <div id="settings-pane-appearance" class="hidden space-y-4">
-          <!-- ТЕМА ОФОРМЛЕНИЯ -->
+          <!-- ТЕМА -->
           <div class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-3">
             <div class="flex items-center justify-between px-0.5">
-              <span class="text-xs font-extrabold text-slate-900 dark:text-white">Тема интерфейса</span>
+              <span class="text-xs font-extrabold text-slate-900 dark:text-white">Тема</span>
               <span id="theme-active-label" class="text-[11px] font-bold text-[#2077cf] dark:text-sky-300">Тёмная</span>
             </div>
 
             <div class="grid grid-cols-3 gap-2.5">
-              <!-- Тёмная (Deep Ocean) -->
+              <!-- Тёмная -->
               <button type="button" id="theme-card-dark" onclick="selectThemeMode('dark')" class="p-2 rounded-2xl border-2 border-[#2077cf] bg-[#0d223b] text-white flex flex-col items-center gap-2 text-center transition active:scale-95 shadow-xs relative">
                 <div class="w-full h-12 rounded-xl bg-gradient-to-b from-[#164473] to-[#0b1b30] p-1.5 flex flex-col justify-between overflow-hidden">
                   <div class="flex items-center justify-between">
@@ -1158,14 +1055,11 @@
                     <div class="w-2/3 h-1.5 rounded-full bg-white/25"></div>
                   </div>
                 </div>
-                <div>
-                  <span class="text-[11px] font-bold block leading-tight">Тёмная</span>
-                  <span class="text-[9px] text-sky-100/70 leading-tight">Ночной океан</span>
-                </div>
+                <span class="text-[11px] font-bold leading-tight">Тёмная</span>
                 <span id="theme-check-dark" class="w-2 h-2 rounded-full bg-[#2077cf]"></span>
               </button>
 
-              <!-- Светлая (Cerulean Sky) -->
+              <!-- Светлая -->
               <button type="button" id="theme-card-light" onclick="selectThemeMode('light')" class="p-2 rounded-2xl border-2 border-transparent bg-white text-slate-900 flex flex-col items-center gap-2 text-center transition active:scale-95 shadow-xs relative">
                 <div class="w-full h-12 rounded-xl bg-gradient-to-b from-[#2d86d8] to-[#1d4b63] p-1.5 flex flex-col justify-between overflow-hidden">
                   <div class="flex items-center justify-between">
@@ -1177,10 +1071,7 @@
                     <div class="w-2/3 h-1.5 rounded-full bg-white/80"></div>
                   </div>
                 </div>
-                <div>
-                  <span class="text-[11px] font-bold block leading-tight">Светлая</span>
-                  <span class="text-[9px] text-slate-500 leading-tight">Голубое небо</span>
-                </div>
+                <span class="text-[11px] font-bold leading-tight">Светлая</span>
                 <span id="theme-check-light" class="w-2 h-2 rounded-full bg-transparent"></span>
               </button>
 
@@ -1196,91 +1087,46 @@
                     <span class="w-full h-2 rounded-full bg-white"></span>
                   </div>
                 </div>
-                <div>
-                  <span class="text-[11px] font-bold block leading-tight">Авто</span>
-                  <span class="text-[9px] text-slate-500 dark:text-sky-100/70 leading-tight">Как в Telegram</span>
-                </div>
+                <span class="text-[11px] font-bold leading-tight">Авто</span>
                 <span id="theme-check-auto" class="w-2 h-2 rounded-full bg-transparent"></span>
               </button>
             </div>
           </div>
 
-          <!-- ЗВУК И ГРОМКОСТЬ -->
-          <div class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-3">
-            <div class="flex items-center justify-between gap-2">
+          <!-- ЗВУКИ, ВИБРАЦИЯ И АНИМАЦИЯ ФОНА -->
+          <div class="rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] divide-y divide-slate-200/50 dark:divide-white/[0.06] overflow-hidden">
+            <div class="flex items-center justify-between p-3 gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
                 <div class="w-8 h-8 rounded-full bg-[#2077cf]/12 text-[#2077cf] dark:text-sky-300 flex items-center justify-center shrink-0">
-                  <span id="sound-speaker-icon" class="flex items-center justify-center">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-                  </span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                 </div>
-                <div class="min-w-0">
-                  <span class="text-xs font-bold block text-slate-900 dark:text-white truncate">Звуки интерфейса</span>
-                  <span class="text-[10.5px] text-slate-500 dark:text-sky-100/65 block truncate">Отчётливые звуковые отклики</span>
-                </div>
+                <span class="text-xs font-bold text-slate-900 dark:text-white truncate">Звуки</span>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <button type="button" data-sound-custom="1" onclick="testSoundEffect()" class="px-2.5 py-1 rounded-full bg-white dark:bg-white/[0.10] text-[#145594] dark:text-sky-200 text-[10.5px] font-bold active:scale-95 transition">Тест</button>
-                <label class="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" id="sound-toggle" onchange="toggleSoundSetting()" class="sr-only peer" checked>
-                  <div class="settings-switch-track w-10 h-[22px] bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-white/20 peer-checked:after:translate-x-[18px] after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-4 after:w-4 after:shadow-xs after:transition-all peer-checked:bg-[#22c55e]"></div>
-                </label>
-              </div>
+              <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" id="sound-toggle" onchange="toggleSoundSetting()" class="sr-only peer" checked>
+                <div class="settings-switch-track w-10 h-[22px] bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-white/20 peer-checked:after:translate-x-[18px] after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-4 after:w-4 after:shadow-xs after:transition-all peer-checked:bg-[#22c55e]"></div>
+              </label>
             </div>
 
-            <div id="sound-volume-container" class="pt-2.5 border-t border-slate-200/60 dark:border-white/[0.08] space-y-2.5">
-              <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-sky-100/80">
-                  <span>Громкость эффектов</span>
-                  <span id="sound-volume-label" class="font-mono text-[#145594] dark:text-sky-200 text-[11px]">100%</span>
-                </div>
-                <input type="range" id="sound-volume-slider" min="5" max="100" value="100"
-                  oninput="onSoundVolumeChange(this.value)"
-                  class="w-full accent-[#2077cf] h-2 bg-slate-200 dark:bg-white/15 rounded-lg cursor-pointer">
-              </div>
-
-              <div class="pt-2 border-t border-slate-200/50 dark:border-white/[0.06]">
-                <span class="text-[11px] font-bold text-slate-600 dark:text-sky-100/80 block mb-1.5">Стиль звука</span>
-                <div class="grid grid-cols-4 gap-1.5" id="sound-preset-grid">
-                  <button type="button" data-sound-custom="1" data-preset="drop" onclick="selectSoundPreset('drop')" class="py-1.5 px-1 rounded-xl text-[10.5px] font-bold bg-[#2077cf] text-white transition active:scale-95 truncate">Капля</button>
-                  <button type="button" data-sound-custom="1" data-preset="click" onclick="selectSoundPreset('click')" class="py-1.5 px-1 rounded-xl text-[10.5px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white/80 transition active:scale-95 truncate">Клик</button>
-                  <button type="button" data-sound-custom="1" data-preset="marimba" onclick="selectSoundPreset('marimba')" class="py-1.5 px-1 rounded-xl text-[10.5px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white/80 transition active:scale-95 truncate">Маримба</button>
-                  <button type="button" data-sound-custom="1" data-preset="piano" onclick="selectSoundPreset('piano')" class="py-1.5 px-1 rounded-xl text-[10.5px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white/80 transition active:scale-95 truncate">Пианино</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- ВИБРООТКЛИК И ЛИСТОПАД -->
-          <div class="rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] divide-y divide-slate-200/50 dark:divide-white/[0.06] overflow-hidden">
             <div class="flex items-center justify-between p-3 gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
                 <div class="w-8 h-8 rounded-full bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M2 8v8M22 8v8"/></svg>
                 </div>
-                <div class="min-w-0">
-                  <span class="text-xs font-bold block text-slate-900 dark:text-white truncate">Виброотклик (Haptics)</span>
-                  <span class="text-[10.5px] text-slate-500 dark:text-sky-100/65 block truncate">Тактильный отклик в Telegram</span>
-                </div>
+                <span class="text-xs font-bold text-slate-900 dark:text-white truncate">Вибрация</span>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <button type="button" onclick="testHapticFeedback()" class="px-2.5 py-1 rounded-full bg-white dark:bg-white/[0.10] text-indigo-600 dark:text-indigo-200 text-[10.5px] font-bold active:scale-95 transition">Тест</button>
-                <label class="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" id="haptics-toggle" onchange="toggleHapticsSetting()" class="sr-only peer" checked>
-                  <div class="settings-switch-track w-10 h-[22px] bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-white/20 peer-checked:after:translate-x-[18px] after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-4 after:w-4 after:shadow-xs after:transition-all peer-checked:bg-[#22c55e]"></div>
-                </label>
-              </div>
+              <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                <input type="checkbox" id="haptics-toggle" onchange="toggleHapticsSetting()" class="sr-only peer" checked>
+                <div class="settings-switch-track w-10 h-[22px] bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-white/20 peer-checked:after:translate-x-[18px] after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-4 after:w-4 after:shadow-xs after:transition-all peer-checked:bg-[#22c55e]"></div>
+              </label>
             </div>
 
             <div class="flex items-center justify-between p-3 gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
-                <div class="w-8 h-8 rounded-full bg-amber-500/12 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>
+                <div class="w-8 h-8 rounded-full bg-sky-500/12 text-sky-500 dark:text-sky-300 flex items-center justify-center shrink-0">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><line x1="12" y1="2" x2="12" y2="22"/><line x1="3.34" y1="7" x2="20.66" y2="17"/><line x1="20.66" y1="7" x2="3.34" y2="17"/><path d="M9 4.5 12 7l3-2.5"/><path d="M9 19.5 12 17l3 2.5"/></svg>
                 </div>
-                <div class="min-w-0">
-                  <span class="text-xs font-bold block text-slate-900 dark:text-white truncate">Осенний листопад</span>
-                  <span class="text-[10.5px] text-slate-500 dark:text-sky-100/65 block truncate">Анимация листьев на фоне</span>
-                </div>
+                <span class="text-xs font-bold text-slate-900 dark:text-white truncate">Зимний снег</span>
               </div>
               <label class="relative inline-flex items-center cursor-pointer shrink-0">
                 <input type="checkbox" id="leaves-toggle" onchange="toggleAutumnLeavesSetting()" class="sr-only peer">
@@ -1290,76 +1136,24 @@
           </div>
         </div>
 
-        <!-- ================= ВКЛАДКА 3: ПРОФИЛЬ И СИСТЕМА ================= -->
-        <div id="settings-pane-profile" class="hidden space-y-4">
-          <!-- Карточка пользователя -->
+        <!-- ================= ВКЛАДКА 3: ПРОФИЛЬ ================= -->
+        <div id="settings-pane-profile" class="hidden space-y-3">
+          <!-- 1. Карточка ученика -->
           <div class="p-4 rounded-2xl bg-gradient-to-br from-[#2d86d8]/15 to-[#22c55e]/10 dark:from-[#2d86d8]/25 dark:to-[#1d4b63]/25 flex items-center gap-3.5">
-            <div id="settings-profile-avatar" class="w-14 h-14 rounded-full overflow-hidden shrink-0 flex items-center justify-center ring-2 ring-[#2077cf]/35 bg-[#2077cf]/15 text-[#2077cf]"></div>
+            <div id="settings-profile-avatar" class="w-12 h-12 rounded-full overflow-hidden shrink-0 flex items-center justify-center ring-2 ring-[#2077cf]/35 bg-[#2077cf]/15 text-[#2077cf]"></div>
             <div class="min-w-0 flex-1">
               <div class="flex items-center justify-between gap-2">
-                <h3 id="settings-profile-name" class="text-base font-extrabold text-slate-900 dark:text-white truncate">Ученик</h3>
-                <span id="settings-profile-class-badge" class="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#2077cf] text-white shrink-0">10-А инж</span>
+                <h3 id="settings-profile-name" class="text-[15px] font-extrabold text-slate-900 dark:text-white truncate">Ученик</h3>
+                <span id="settings-profile-class-badge" class="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#2077cf] text-white shrink-0">10-А</span>
               </div>
               <p id="settings-profile-nick" class="text-xs text-[#2077cf] dark:text-sky-300 font-mono font-bold truncate mt-0.5">@ник</p>
-              <div class="flex items-center gap-2 mt-1.5">
-                <span id="settings-profile-id" class="text-[10.5px] font-mono text-slate-500 dark:text-sky-100/70">ID: ...</span>
-                <button type="button" onclick="copyUserId()" class="text-[10.5px] font-bold text-[#145594] dark:text-sky-200 bg-white dark:bg-white/[0.12] px-2.5 py-0.5 rounded-full flex items-center gap-1 transition active:scale-95">
-                  <span>Копировать</span>
-                </button>
-              </div>
             </div>
           </div>
 
-          <!-- Сетка быстрых действий -->
-          <div class="space-y-1.5">
-            <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-sky-100/55 px-1">Быстрые действия</span>
-            <div class="grid grid-cols-2 gap-2.5">
-              <button type="button" onclick="refreshAllAppData()" class="p-3 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] hover:bg-[#eef6ff] dark:hover:bg-white/[0.10] flex items-center gap-2.5 transition active:scale-95 group text-left">
-                <div class="w-8 h-8 rounded-full bg-[#2077cf]/12 text-[#2077cf] dark:text-sky-300 flex items-center justify-center shrink-0 group-hover:rotate-180 transition-transform duration-500">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
-                </div>
-                <div class="min-w-0">
-                  <span class="text-xs font-bold block text-slate-900 dark:text-white leading-tight truncate">Обновить всё</span>
-                  <span class="text-[10px] text-slate-500 dark:text-sky-100/65 leading-tight block truncate">Синхронизация</span>
-                </div>
-              </button>
-
-              <a href="https://t.me/my_hw_manager_bot" target="_blank" class="p-3 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] hover:bg-[#eef6ff] dark:hover:bg-white/[0.10] flex items-center gap-2.5 transition active:scale-95 text-left">
-                <div class="w-8 h-8 rounded-full bg-sky-500/12 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><rect x="3" y="8" width="18" height="11" rx="3"/><path d="M12 4v4"/><circle cx="9" cy="13.5" r="1" fill="currentColor"/><circle cx="15" cy="13.5" r="1" fill="currentColor"/></svg>
-                </div>
-                <div class="min-w-0">
-                  <span class="text-xs font-bold block text-slate-900 dark:text-white leading-tight truncate">Бот в Telegram</span>
-                  <span class="text-[10px] text-slate-500 dark:text-sky-100/65 leading-tight block truncate">@my_hw_manager_bot</span>
-                </div>
-              </a>
-
-              <button type="button" onclick="clearAppCache()" class="p-3 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] hover:bg-rose-500/10 flex items-center gap-2.5 transition active:scale-95 text-left">
-                <div class="w-8 h-8 rounded-full bg-rose-500/12 text-[#e04322] dark:text-rose-300 flex items-center justify-center shrink-0">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-                </div>
-                <div class="min-w-0">
-                  <span class="text-xs font-bold block text-slate-900 dark:text-white leading-tight truncate">Очистить кэш</span>
-                  <span class="text-[10px] text-slate-500 dark:text-sky-100/65 leading-tight block truncate">Сброс хранилища</span>
-                </div>
-              </button>
-
-              <div class="p-3 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] flex items-center gap-2.5 text-left">
-                <div class="w-8 h-8 rounded-full bg-emerald-500/12 text-[#16a34a] dark:text-emerald-300 flex items-center justify-center shrink-0">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                </div>
-                <div class="min-w-0">
-                  <span id="settings-card-class-title" class="text-xs font-bold block text-slate-900 dark:text-white leading-tight truncate">10-А Класс</span>
-                  <span id="settings-card-class-subtitle" class="text-[10px] text-slate-500 dark:text-sky-100/65 leading-tight block truncate">Школьный портал</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Таблица лидеров класса (перенесена из главного экрана в Профиль) -->
+          <!-- 2. Рейтинг -->
           <button type="button" onclick="openLeaderboardModal()" class="w-full text-left p-3.5 rounded-2xl bg-[#f4f7fc] hover:bg-[#eaf0f8] dark:bg-white/[0.06] dark:hover:bg-white/[0.10] flex items-center justify-between gap-3 active:scale-[0.99] transition">
             <div class="flex items-center gap-3 min-w-0">
-              <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
                   <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/>
                   <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
@@ -1368,41 +1162,46 @@
                 </svg>
               </div>
               <div class="min-w-0">
-                <h4 class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Таблица лидеров</h4>
-                <p id="leaderboard-quick-summary" class="text-[10.5px] text-slate-500 dark:text-sky-100/65 leading-snug mt-0.5 truncate">Рейтинг редакторов класса</p>
+                <h4 class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Рейтинг</h4>
+                <p id="leaderboard-quick-summary" class="text-[10.5px] text-slate-500 dark:text-sky-100/65 leading-snug mt-0.5 truncate">Класс</p>
               </div>
             </div>
-            <span class="px-3.5 py-1.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shrink-0">Открыть</span>
+            <span class="px-3 py-1 rounded-full bg-amber-500 text-white text-xs font-bold shrink-0">Открыть</span>
           </button>
 
-          <!-- Привязка номера телефона (видна верифицированным без phone_hash) -->
+          <!-- 3. Привязать телефон (скрыто, если уже привязан) -->
           <div id="settings-bind-phone-card" class="hidden p-3.5 rounded-2xl bg-[#eef6ff] dark:bg-sky-500/[0.12] border border-[#2077cf]/20 dark:border-sky-400/20 flex items-center justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
-              <div class="w-10 h-10 rounded-xl bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 flex items-center justify-center shrink-0">
+              <div class="w-9 h-9 rounded-xl bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 flex items-center justify-center shrink-0">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
               </div>
+              <h4 class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Привязать телефон</h4>
+            </div>
+            <button type="button" onclick="triggerPhoneBind()" class="px-3 py-1 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Привязать</button>
+          </div>
+
+          <!-- 4. Обратная связь -->
+          <div id="settings-feedback-card" class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                  <path d="M8 10h8"/><path d="M8 14h5"/>
+                </svg>
+              </div>
               <div class="min-w-0">
-                <h4 class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Привязать телефон</h4>
-                <p class="text-[10.5px] text-slate-500 dark:text-sky-100/65 leading-snug mt-0.5">Для быстрого входа и списка класса</p>
+                <h4 class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Обратная связь</h4>
+                <p class="text-[10.5px] text-slate-500 dark:text-sky-100/65 leading-snug mt-0.5 truncate">Идеи и баги</p>
               </div>
             </div>
-            <button type="button" onclick="triggerPhoneBind()" class="px-3.5 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Привязать</button>
+            <button id="settings-open-feedback-btn" type="button" onclick="openFeedbackModal();" class="px-3 py-1 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Написать</button>
           </div>
 
-          <!-- Выход из браузерной сессии (только для Web/PWA) -->
-          <div id="settings-logout-card" class="hidden p-3.5 rounded-2xl bg-rose-500/10 dark:bg-rose-500/15 border border-rose-500/20 flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <h4 class="text-xs font-extrabold text-rose-700 dark:text-rose-200 truncate">Веб-сессия активна</h4>
-              <p class="text-[10.5px] text-rose-600/80 dark:text-rose-200/70 leading-snug mt-0.5">Завершить вход на этом устройстве</p>
-            </div>
-            <button type="button" onclick="logoutWebSession()" class="px-3.5 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 active:scale-95 transition">Выйти</button>
-          </div>
-
-          <!-- Админ-панель и режим ученика (видны только администраторам) -->
-          <div id="settings-admin-card" data-track-skip class="hidden p-3.5 rounded-2xl bg-[#eef6ff] dark:bg-sky-500/[0.14] flex-col gap-3">
+          <!-- Админ-панель (видна только администраторам) -->
+          <div id="settings-admin-card" data-track-skip class="hidden p-3.5 rounded-2xl bg-[#eef6ff] dark:bg-sky-500/[0.14] flex-col gap-2.5">
             <div class="flex items-center justify-between gap-3">
               <div class="flex items-center gap-3 min-w-0">
-                <div class="w-10 h-10 rounded-xl bg-[#2077cf] text-white flex items-center justify-center shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-[#2077cf] text-white flex items-center justify-center shrink-0">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
                     <path d="M3 3v18h18"/>
                     <rect x="7" y="10" width="3" height="7" rx="1"/>
@@ -1410,21 +1209,15 @@
                     <rect x="17" y="13" width="3" height="4" rx="1"/>
                   </svg>
                 </div>
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
-                    <h4 class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Админ-панель</h4>
-                    <span id="settings-admin-mode-badge" class="px-1.5 py-0.5 rounded-md bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 text-[9.5px] font-bold shrink-0">Админ</span>
-                  </div>
-                  <p class="text-[10.5px] text-slate-500 dark:text-sky-100/70 leading-snug mt-0.5 truncate">Заходы, клики, кто онлайн и экспорт ИИ</p>
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <h4 class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Админ</h4>
+                  <span id="settings-admin-mode-badge" class="px-1.5 py-0.5 rounded-md bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 text-[9.5px] font-bold shrink-0">Админ</span>
                 </div>
               </div>
-              <button type="button" id="settings-open-admin-btn" onclick="openAdminAnalyticsModal();" class="px-3.5 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Аналитика</button>
+              <button type="button" id="settings-open-admin-btn" onclick="openAdminAnalyticsModal();" class="px-3 py-1 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Аналитика</button>
             </div>
-            <label class="flex items-center justify-between gap-3 pt-2.5 border-t border-[#2077cf]/15 dark:border-white/[0.10] cursor-pointer select-none">
-              <div class="min-w-0">
-                <span class="text-[11.5px] font-bold text-slate-800 dark:text-white block">Версия ученика</span>
-                <span class="text-[10px] text-slate-500 dark:text-sky-100/65 block leading-snug">Обычный пользовательский интерфейс без админ-кнопок</span>
-              </div>
+            <label class="flex items-center justify-between gap-3 pt-2 border-t border-[#2077cf]/15 dark:border-white/[0.10] cursor-pointer select-none">
+              <span class="text-[11.5px] font-bold text-slate-800 dark:text-white">Вид ученика</span>
               <span class="relative inline-flex items-center shrink-0">
                 <input type="checkbox" id="admin-user-version-toggle" onchange="setUserVersionMode(this.checked)" class="sr-only peer">
                 <span class="settings-switch-track w-10 h-[22px] bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-white/20 peer-checked:after:translate-x-[18px] after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-4 after:w-4 after:shadow-xs after:transition-all peer-checked:bg-[#22c55e]"></span>
@@ -1432,60 +1225,51 @@
             </label>
           </div>
 
-          <!-- Идеи и обратный фидбек -->
-          <div id="settings-feedback-card" class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3 min-w-0">
-              <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                  <path d="M8 10h8"/><path d="M8 14h5"/>
-                </svg>
-              </div>
-              <div class="min-w-0">
-                <h4 class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Идеи и фидбек</h4>
-                <p class="text-[10.5px] text-slate-500 dark:text-sky-100/65 leading-snug mt-0.5 truncate">Рекомендации, баги и предложения</p>
-              </div>
-            </div>
-            <button id="settings-open-feedback-btn" type="button" onclick="openFeedbackModal();" class="px-3.5 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Написать</button>
-          </div>
+          <!-- Выйти (только для Web/PWA) -->
+          <button type="button" id="settings-logout-card" onclick="logoutWebSession()" class="hidden w-full py-2.5 px-4 rounded-2xl bg-rose-500/10 hover:bg-rose-500/18 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 text-xs font-bold transition active:scale-[0.98] text-center">Выйти</button>
 
-          <!-- Установка как приложение (PWA) -->
-          <div id="pwa-install-card" class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3 min-w-0">
-              <img src="/static/pwa/icon-192.png" alt="PWA" class="w-10 h-10 rounded-xl shrink-0 object-cover shadow-xs" />
-              <div class="min-w-0">
-                <h4 id="pwa-install-card-title" class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Установить приложение</h4>
-                <p id="pwa-install-card-desc" class="text-[10.5px] text-slate-500 dark:text-sky-100/65 leading-snug mt-0.5">Отдельный ярлык и оффлайн-доступ</p>
+          <!-- Свёрнутый спойлер «О приложении» -->
+          <details id="settings-about-details" class="group rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.05] overflow-hidden">
+            <summary class="px-3.5 py-3 flex items-center justify-between text-xs font-bold text-slate-600 dark:text-sky-100/75 cursor-pointer select-none focus:outline-none list-none [&::-webkit-details-marker]:hidden">
+              <span>О приложении</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-slate-400 transition-transform duration-200 group-open:rotate-180"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-slate-200/50 dark:border-white/[0.06]">
+              <div class="grid grid-cols-3 gap-1.5 pt-1">
+                <button type="button" onclick="refreshAllAppData()" class="py-2 px-2 rounded-xl bg-white dark:bg-white/[0.08] hover:bg-[#eef6ff] dark:hover:bg-white/[0.14] text-[11px] font-bold text-slate-700 dark:text-white active:scale-95 transition truncate">Обновить</button>
+                <button type="button" onclick="clearAppCache()" title="Сброс хранилища" class="py-2 px-2 rounded-xl bg-white dark:bg-white/[0.08] hover:bg-rose-500/10 text-[11px] font-bold text-[#e04322] dark:text-rose-300 active:scale-95 transition truncate">Очистить кэш</button>
+                <a href="https://t.me/my_hw_manager_bot" target="_blank" rel="noopener" class="py-2 px-2 rounded-xl bg-white dark:bg-white/[0.08] hover:bg-[#eef6ff] dark:hover:bg-white/[0.14] text-[11px] font-bold text-[#2077cf] dark:text-sky-300 active:scale-95 transition text-center truncate">Бот</a>
+              </div>
+              <div class="space-y-1.5 text-[11px]">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-500 dark:text-sky-100/65">ID</span>
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span id="settings-profile-id" class="font-mono text-slate-700 dark:text-white/85 truncate">—</span>
+                    <button type="button" onclick="copyUserId()" class="px-2 py-0.5 rounded-full bg-white dark:bg-white/[0.10] text-[10px] font-bold text-[#2077cf] dark:text-sky-300 active:scale-95">Копировать</button>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-500 dark:text-sky-100/65">Статус сервера</span>
+                  <span class="font-bold text-[#16a34a] dark:text-emerald-300 flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    <span>Онлайн</span>
+                  </span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-500 dark:text-sky-100/65">Версия</span>
+                  <span id="settings-app-version" class="font-mono font-bold text-[#2077cf] dark:text-sky-300">v1.0.27</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-500 dark:text-sky-100/65">Часовой пояс</span>
+                  <span class="font-mono text-slate-700 dark:text-white/85">Asia/Tashkent</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-500 dark:text-sky-100/65">Платформа</span>
+                  <span id="settings-platform-label" class="font-semibold text-slate-700 dark:text-white/85">Telegram WebApp</span>
+                </div>
               </div>
             </div>
-            <div class="shrink-0 flex items-center">
-              <span id="pwa-install-card-badge" class="hidden px-2.5 py-1 rounded-full bg-emerald-500/15 text-[#16a34a] dark:text-emerald-300 text-[11px] font-bold">Активно</span>
-              <button id="pwa-install-card-btn" type="button" onclick="triggerPwaInstall()" class="px-3.5 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Установить</button>
-            </div>
-          </div>
-
-          <!-- Системная диагностика -->
-          <div class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-2 text-[11px]">
-            <div class="flex items-center justify-between">
-              <span class="text-slate-500 dark:text-sky-100/65">Статус сервера</span>
-              <span class="font-bold text-[#16a34a] dark:text-emerald-300 flex items-center gap-1.5">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>Онлайн • Cloud</span>
-              </span>
-            </div>
-            <div class="flex items-center justify-between">
-              <span class="text-slate-500 dark:text-sky-100/65">Версия</span>
-              <span class="font-mono font-bold text-[#2077cf] dark:text-sky-300">v2.11.0</span>
-            </div>
-            <div class="flex items-center justify-between">
-              <span class="text-slate-500 dark:text-sky-100/65">Часовой пояс</span>
-              <span class="font-mono text-slate-700 dark:text-white/85">Asia/Tashkent (UTC+5)</span>
-            </div>
-            <div class="flex items-center justify-between">
-              <span class="text-slate-500 dark:text-sky-100/65">Платформа</span>
-              <span id="settings-platform-label" class="font-semibold text-slate-700 dark:text-white/85">Telegram WebApp</span>
-            </div>
-          </div>
+          </details>
         </div>
 
       </div>
@@ -1781,25 +1565,16 @@
     </div>
   </div>
 
-  <!-- ===== ВКЛАДКА 3: ЛЕНТА ОБСУЖДЕНИЙ И СДАННЫХ Д/З ===== -->
+  <!-- ===== ВКЛАДКА 3: ЛЕНТА ОБСУЖДЕНИЙ В СТИЛЕ TELEGRAM ===== -->
   <section id="discussions-modal" class="hidden pb-2">
     <div class="modal-sheet bg-white dark:bg-[#0e223b] text-slate-900 dark:text-white w-full rounded-[24px] p-0 shadow-lg flex flex-col overflow-hidden border border-white/15">
       <div class="bg-gradient-to-b from-[#2d86d8] to-[#1e64ad] dark:from-[#164473] dark:to-[#0f2c4d] text-white px-5 pt-4 pb-3.5 shrink-0">
         <div class="flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <h2 class="text-[16px] sm:text-[17px] font-extrabold tracking-tight text-white truncate">Обсуждения Д/З</h2>
-            <p class="text-[11px] text-white/75 truncate mt-0.5" id="discussions-subtitle">Комментарии по активным и сданным заданиям</p>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-3 gap-1 p-1 mt-3 bg-white/[0.16] dark:bg-white/[0.10] rounded-full select-none">
-          <button type="button" id="disc-tab-has_comments" onclick="setDiscussionsFilter('has_comments')" class="py-1.5 px-1.5 rounded-full text-[11px] sm:text-xs font-bold bg-white text-[#145594] dark:text-slate-950 shadow-xs transition active:scale-95 truncate">С чатом (0)</button>
-          <button type="button" id="disc-tab-done" onclick="setDiscussionsFilter('done')" class="py-1.5 px-1.5 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 truncate">Сданные (0)</button>
-          <button type="button" id="disc-tab-all" onclick="setDiscussionsFilter('all')" class="py-1.5 px-1.5 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 truncate">Все (0)</button>
+          <h2 class="text-[16px] sm:text-[17px] font-extrabold tracking-tight text-white truncate">Обсуждения</h2>
         </div>
       </div>
 
-      <div id="discussions-list-container" class="p-4 sm:p-5 space-y-2.5"></div>
+      <div id="discussions-list-container" class="divide-y divide-slate-200/70 dark:divide-white/[0.07]"></div>
     </div>
   </section>
 
@@ -2251,18 +2026,12 @@
         this.limiter = null;
         this.bufferCache = new Map();
         this.enabled = localStorage.getItem('hw_sound_enabled') !== 'false';
-        const savedVol = parseFloat(localStorage.getItem('hw_sound_volume') ?? '1.0');
-        this.volume = Number.isFinite(savedVol) ? Math.max(0, Math.min(1, savedVol)) : 1.0;
-
-        // По умолчанию ставим мягкий мессенджер-пузырёк («Капля») с автомиграцией старых пресетов
-        const validPresets = new Set(['drop', 'click', 'marimba', 'piano']);
-        const savedPreset = localStorage.getItem('hw_sound_preset');
-        if (savedPreset && validPresets.has(savedPreset)) {
-          this.preset = savedPreset;
-        } else {
-          this.preset = 'drop';
-          try { localStorage.setItem('hw_sound_preset', 'drop'); } catch (e) {}
-        }
+        this.volume = 1.0;
+        this.preset = 'drop';
+        try {
+          localStorage.setItem('hw_sound_volume', '1.0');
+          localStorage.setItem('hw_sound_preset', 'drop');
+        } catch (e) {}
         this.lastPlayTime = 0;
         this.suppressTapUntil = 0;
         this.throttleMs = 28;
@@ -4256,6 +4025,19 @@
       tg.expand();
     }
 
+    function isInTelegramMiniApp() {
+      const wTg = window.Telegram?.WebApp;
+      if (String(wTg?.initData || '').trim()) return true;
+      const plat = String(wTg?.platform || '').toLowerCase();
+      if (plat && plat !== 'unknown') return true;
+      if (window.TelegramWebviewProxy) return true;
+      try {
+        const qs = `${window.location.search || ''}&${window.location.hash || ''}`;
+        if (/tgWebApp(Data|Platform|Version)=/i.test(qs)) return true;
+      } catch (e) {}
+      return false;
+    }
+
     if (typeof window.fetch === 'function') {
       const _origFetch = window.fetch.bind(window);
       window.fetch = function(input, init = undefined) {
@@ -4430,12 +4212,10 @@
           hdrAvatar.innerHTML = renderAvatarElement(userId, 'w-9 h-9 rounded-xl text-xs', userName);
         } catch (e) {}
       }
-      setTxt('schedule-modal-title', `Расписание ${cls}`);
+      setTxt('schedule-modal-title', 'Расписание');
       setTxt('schedule-photo-caption', `Оригинал · ${cls}`);
       setTxt('leaderboard-class-label', `${cls} класс`);
       setTxt('add-modal-class-subtitle', `Для класса ${cls}`);
-      setTxt('settings-card-class-title', `${cls} Класс`);
-      setTxt('settings-card-class-subtitle', cls === '10-А' ? 'Инженерный' : 'Школьный портал');
       document.title = `ДЗ Портал • ${cls}`;
 
       const adminSel = document.getElementById('admin-class-select');
@@ -4461,13 +4241,14 @@
 
       const logoutCard = document.getElementById('settings-logout-card');
       if (logoutCard) {
-        const showLogout = Boolean(userAuthenticated && !(tg && tg.initData));
+        const showLogout = Boolean(userAuthenticated && !isInTelegramMiniApp());
         logoutCard.classList.toggle('hidden', !showLogout);
       }
 
       if (typeof renderAddSubjectGrid === 'function') renderAddSubjectGrid();
       if (typeof updateScheduleQuickSummary === 'function') updateScheduleQuickSummary();
       if (typeof syncAdminUI === 'function') syncAdminUI();
+      if (typeof updatePwaInstallUI === 'function') updatePwaInstallUI();
     }
 
     function onAdminClassSwitch(nextCls) {
@@ -4977,9 +4758,13 @@
     initTheme();
 
     const now = new Date();
-    const sd = document.getElementById('school-date'); if (sd) sd.innerText = now.toLocaleDateString('ru-RU', {
-      weekday: 'short', month: 'short', day: 'numeric'
-    });
+    const sd = document.getElementById('school-date');
+    if (sd) {
+      const formattedDate = now.toLocaleDateString('ru-RU', {
+        weekday: 'short', month: 'short', day: 'numeric'
+      });
+      sd.innerText = formattedDate ? (formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1)) : '';
+    }
 
     let currentFilter = 'pending';
     let allTasks = [];
@@ -5309,11 +5094,11 @@
       const statText = document.getElementById('hero-stat-text');
       if (statText) {
         if (totalWeek === 0 && pendingCount === 0) {
-          statText.innerText = `Все задания недели закрыты · Отличный темп`;
+          statText.innerText = 'Всё выполнено';
         } else if (percent === 100) {
-          statText.innerText = `Все ${doneThisWeek} заданий недели выполнены`;
+          statText.innerText = `Все ${doneThisWeek} готовы`;
         } else {
-          statText.innerText = `Выполнено ${doneThisWeek} из ${totalWeek} на этой неделе`;
+          statText.innerText = `${doneThisWeek} из ${totalWeek} готово`;
         }
       }
 
@@ -5856,7 +5641,7 @@
               ` : ''}
             </div>
 
-            <div class="flex items-center gap-1 shrink-0">
+            <div class="flex items-center gap-1 shrink-0 -my-1.5 -mr-1.5">
               ${(() => {
                 const cTotal = Math.max(0, Number(t.comments_count) || 0);
                 const cUnread = getUnreadCommentsForTask(t);
@@ -5864,17 +5649,21 @@
                   ? 'px-2 py-1 rounded-full bg-sky-500/18 text-[#145594] dark:text-sky-300 text-[11px] font-extrabold'
                   : (cTotal > 0
                     ? 'px-2 py-1 rounded-full bg-slate-200/75 dark:bg-white/[0.08] text-slate-500 dark:text-sky-100/65 text-[11px] font-semibold'
-                    : 'w-7 h-7 rounded-full text-slate-400 hover:text-sky-600 dark:text-sky-100/50 dark:hover:text-sky-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.10]');
+                    : 'w-7 h-7 rounded-full text-slate-400 group-hover:text-sky-600 dark:text-sky-100/50 dark:group-hover:text-sky-300 group-hover:bg-slate-900/[0.05] dark:group-hover:bg-white/[0.10]');
                 return `
-                  <button type="button" onclick="openCommentsDrawer(${t.id})" class="inline-flex items-center justify-center gap-1 ${cCls} transition shrink-0" title="Обсуждение задания">
-                    <svg viewBox="0 0 24 24" fill="none" class="w-3.5 h-3.5 shrink-0"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    ${cTotal > 0 ? `<span class="font-mono">${cTotal}</span>` : ''}
+                  <button type="button" onclick="openCommentsDrawer(${t.id})" class="group min-w-[38px] min-h-[38px] px-1 py-1.5 inline-flex items-center justify-center rounded-full active:scale-95 transition shrink-0" title="Обсуждение задания">
+                    <span class="inline-flex items-center justify-center gap-1 ${cCls} transition">
+                      <svg viewBox="0 0 24 24" fill="none" class="w-3.5 h-3.5 shrink-0"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      ${cTotal > 0 ? `<span class="font-mono">${cTotal}</span>` : ''}
+                    </span>
                   </button>
                 `;
               })()}
               ${canEdit ? `
-                <button type="button" onclick="openEditModal(${t.id})" class="w-7 h-7 rounded-full text-slate-400 hover:text-amber-600 dark:text-sky-100/50 dark:hover:text-amber-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.10] inline-flex items-center justify-center transition shrink-0" title="Редактировать задание">
-                  <span class="w-3.5 h-3.5">${ICONS.pencil}</span>
+                <button type="button" onclick="openEditModal(${t.id})" class="group min-w-[38px] min-h-[38px] px-1 py-1.5 inline-flex items-center justify-center rounded-full active:scale-95 transition shrink-0" title="Редактировать задание">
+                  <span class="w-7 h-7 rounded-full text-slate-400 group-hover:text-amber-600 dark:text-sky-100/50 dark:group-hover:text-amber-300 group-hover:bg-slate-900/[0.05] dark:group-hover:bg-white/[0.10] inline-flex items-center justify-center transition">
+                    <span class="w-3.5 h-3.5">${ICONS.pencil}</span>
+                  </span>
                 </button>
               ` : ''}
             </div>
@@ -6863,7 +6652,19 @@
     // 💬 ОБСУЖДЕНИЕ И КОММЕНТАРИИ К Д/З (TASK COMMENTS SYSTEM)
     // ========================================================
     let activeCommentTaskId = null;
-    let activeDiscussionsFilter = 'has_comments';
+    let discussionsArchiveExpanded = false;
+    let pendingDeepLinkChatTaskId = 0;
+
+    function _consumePendingDeepLinkChat() {
+      const tid = Number(pendingDeepLinkChatTaskId) || 0;
+      if (!tid || !userAuthenticated || !userVerified || !Array.isArray(allTasks) || allTasks.length === 0) return;
+      const target = allTasks.find((t) => Number(t.id) === tid);
+      if (target) {
+        pendingDeepLinkChatTaskId = 0;
+        switchAppTab('discussions', { silent: true, scrollTop: false });
+        openCommentsDrawer(tid);
+      }
+    }
 
     function openDiscussionsModal() {
       switchAppTab('discussions');
@@ -6873,10 +6674,94 @@
       switchAppTab('tasks');
     }
 
-    function setDiscussionsFilter(tab) {
-      activeDiscussionsFilter = ['has_comments', 'done', 'all'].includes(tab) ? tab : 'has_comments';
+    function toggleDiscussionsArchive() {
+      discussionsArchiveExpanded = !discussionsArchiveExpanded;
       soundFx.playTab?.();
       renderDiscussionsModalList();
+    }
+
+    function parseCommentDate(ts) {
+      if (!ts) return null;
+      try {
+        let s = String(ts).trim();
+        if (!s) return null;
+        if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)) {
+          s = s.replace(' ', 'T') + 'Z';
+        }
+        const d = new Date(s);
+        return isNaN(d.getTime()) ? null : d;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function formatDiscussionShortTime(ts) {
+      const d = parseCommentDate(ts);
+      if (!d) return '';
+      const now = new Date();
+      const isSameDay = now.getFullYear() === d.getFullYear()
+        && now.getMonth() === d.getMonth()
+        && now.getDate() === d.getDate();
+      if (isSameDay) {
+        return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      }
+      const yest = new Date(now);
+      yest.setDate(now.getDate() - 1);
+      const isYesterday = yest.getFullYear() === d.getFullYear()
+        && yest.getMonth() === d.getMonth()
+        && yest.getDate() === d.getDate();
+      if (isYesterday) return 'Вчера';
+      return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+    }
+
+    function _renderDiscussionRowHtml(t, archived = false) {
+      const cnt = Number(t.comments_count) || 0;
+      const unread = getUnreadCommentsForTask(t);
+      const style = subjectStyles[t.subject] || {};
+      const dotClass = (style.border || 'border-l-slate-400').replace('border-l-', 'bg-');
+      const lc = t.last_comment || null;
+      const lastTimeStr = lc ? formatDiscussionShortTime(lc.created_at) : '';
+      const snippet = String(t.description || 'Материалы к заданию').replace(/\s+/g, ' ').trim();
+
+      let previewHtml = `<p class="text-[13px] ${unread > 0 ? 'font-medium text-slate-800 dark:text-white' : 'font-normal text-slate-500 dark:text-sky-100/65'} truncate flex-1 min-w-0">Сообщений: ${cnt}</p>`;
+      if (lc) {
+        const shortAuthor = (lc.user_id && Number(lc.user_id) === Number(userId))
+          ? 'Вы'
+          : (String(lc.author_name || '').trim().split(/\s+/)[0] || 'Ученик');
+        const rawTxt = String(lc.text || '').trim();
+        const isPhotoMsg = Boolean(lc.has_photo || rawTxt.startsWith('[PHOTO]') || rawTxt.startsWith('📷'));
+        const cleanTxt = rawTxt.replace(/^\[PHOTO\]\s*/i, '').replace(/^📷\s*/, '').trim();
+        const msgBody = isPhotoMsg ? (cleanTxt ? `📷 ${cleanTxt}` : '📷 Фото') : rawTxt;
+        const previewTextCls = unread > 0
+          ? 'text-[13px] font-medium text-slate-900 dark:text-white truncate flex-1 min-w-0'
+          : 'text-[13px] font-normal text-slate-500 dark:text-sky-100/65 truncate flex-1 min-w-0';
+        const authorCls = unread > 0
+          ? 'font-semibold text-slate-900 dark:text-white'
+          : 'text-slate-700 dark:text-sky-100/85';
+        previewHtml = `<p class="${previewTextCls}"><span class="${authorCls}">${escapeHtml(shortAuthor)}:</span> ${escapeHtml(msgBody || 'сообщение')}</p>`;
+      }
+
+      const unreadBadgeHtml = unread > 0
+        ? `<span class="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#2077cf] text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 tabular-nums">${unread}</span>`
+        : '';
+
+      const rowOpacity = archived ? 'opacity-75' : '';
+      return `
+        <div onclick="openCommentsDrawer(${t.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCommentsDrawer(${t.id});}" role="button" tabindex="0" class="px-4 sm:px-5 py-3 hover:bg-[#f4f7fc] active:bg-[#eaf2fc] dark:hover:bg-white/[0.04] dark:active:bg-white/[0.08] cursor-pointer transition select-none ${rowOpacity}">
+          <div class="flex items-center justify-between gap-2.5 min-w-0">
+            <div class="flex items-center gap-1.5 flex-1 min-w-0">
+              <span class="w-2 h-2 rounded-full ${dotClass} shrink-0"></span>
+              <span class="text-[13.5px] font-bold text-slate-900 dark:text-white shrink-0 max-w-[48%] truncate">${escapeHtml(t.subject || 'Предмет')}</span>
+              <span class="text-[12px] text-slate-400 dark:text-sky-100/50 truncate min-w-0">${escapeHtml(snippet)}</span>
+            </div>
+            ${lastTimeStr ? `<span class="text-[11px] shrink-0 tabular-nums ${unread > 0 ? 'font-semibold text-[#2077cf] dark:text-sky-300' : 'text-slate-400 dark:text-sky-100/45'}">${escapeHtml(lastTimeStr)}</span>` : ''}
+          </div>
+          <div class="flex items-center justify-between gap-2.5 mt-0.5 min-w-0">
+            ${previewHtml}
+            ${unreadBadgeHtml}
+          </div>
+        </div>
+      `;
     }
 
     function renderDiscussionsModalList() {
@@ -6884,85 +6769,62 @@
       if (!container) return;
 
       const list = Array.isArray(allTasks) ? allTasks : [];
-      const withChats = list.filter(t => (Number(t.comments_count) || 0) > 0);
-      const doneList = list.filter(t => Boolean(t.completed));
-
-      const tChat = document.getElementById('disc-tab-has_comments');
-      const tDone = document.getElementById('disc-tab-done');
-      const tAll = document.getElementById('disc-tab-all');
-      if (tChat) tChat.textContent = `С чатом (${withChats.length})`;
-      if (tDone) tDone.textContent = `Сданные (${doneList.length})`;
-      if (tAll) tAll.textContent = `Все (${list.length})`;
-
-      const baseCls = 'py-1.5 px-1.5 rounded-full text-[11px] sm:text-xs transition active:scale-95 truncate';
-      ['has_comments', 'done', 'all'].forEach((k) => {
-        const el = document.getElementById(`disc-tab-${k}`);
-        if (!el) return;
-        const active = k === activeDiscussionsFilter;
-        el.className = active
-          ? `${baseCls} font-bold bg-white text-[#145594] dark:text-slate-950 shadow-xs`
-          : `${baseCls} font-semibold text-white/85 hover:text-white`;
-      });
-
-      const items = (activeDiscussionsFilter === 'done'
-        ? doneList
-        : activeDiscussionsFilter === 'all'
-          ? list
-          : withChats
-      ).slice().sort((a, b) => {
-        const diffUnread = getUnreadCommentsForTask(b) - getUnreadCommentsForTask(a);
-        if (diffUnread !== 0) return diffUnread;
+      const getLastMsgSortKey = (task) => {
+        const lc = task?.last_comment;
+        if (!lc) return { ts: 0, id: 0 };
+        const d = parseCommentDate(lc.created_at);
+        return {
+          ts: d ? d.getTime() : 0,
+          id: Number(lc.id) || 0,
+        };
+      };
+      const sortByLatestMessage = (a, b) => {
+        const aMsg = getLastMsgSortKey(a);
+        const bMsg = getLastMsgSortKey(b);
+        if (bMsg.ts !== aMsg.ts) return bMsg.ts - aMsg.ts;
+        if (bMsg.id !== aMsg.id) return bMsg.id - aMsg.id;
         const diffC = (Number(b.comments_count) || 0) - (Number(a.comments_count) || 0);
         if (diffC !== 0) return diffC;
         return (b.due_date || '').localeCompare(a.due_date || '');
-      });
+      };
 
-      if (!items.length) {
-        const emptyMsg = activeDiscussionsFilter === 'done'
-          ? 'Выполненных заданий пока нет'
-          : activeDiscussionsFilter === 'has_comments'
-            ? 'Комментариев к заданиям пока нет — откройте любое Д/З и напишите первым!'
-            : 'Список заданий пуст';
-        container.innerHTML = `<div class="text-center py-10 px-4 text-xs text-slate-400 dark:text-sky-100/55 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.04]">${escapeHtml(emptyMsg)}</div>`;
+      const discussed = list.filter(t => (Number(t.comments_count) || 0) > 0);
+      const activeChats = discussed.filter(t => !t.completed).sort(sortByLatestMessage);
+      const archivedChats = discussed.filter(t => Boolean(t.completed)).sort(sortByLatestMessage);
+
+      if (!activeChats.length && !archivedChats.length) {
+        container.innerHTML = `
+          <div class="py-14 px-6 text-center text-[13px] leading-relaxed text-slate-400 dark:text-sky-100/55">
+            Пока нет обсуждений — нажми на иконку чата у любого задания
+          </div>
+        `;
         return;
       }
 
-      const todayStr = getISODate(0);
-      const tomorrowStr = getISODate(1);
-      container.innerHTML = items.map((t) => {
-        const isDone = Boolean(t.completed);
-        const cnt = Number(t.comments_count) || 0;
-        const unread = getUnreadCommentsForTask(t);
-        const dueInfo = formatCardDueDate(t.due_date, todayStr, tomorrowStr, isDone);
-        const style = subjectStyles[t.subject] || {};
-        const dotClass = (style.border || 'border-l-slate-400').replace('border-l-', 'bg-');
-
-        return `
-          <div class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="w-2 h-2 rounded-full ${isDone ? 'bg-emerald-400' : dotClass} shrink-0"></span>
-                <span class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(t.subject || 'Предмет')}</span>
-                ${isDone ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-bold shrink-0">Сдано</span>' : ''}
-                ${dueInfo.text ? `<span class="text-[11px] font-semibold ${dueInfo.textColor} truncate">· ${dueInfo.text}</span>` : ''}
-              </div>
-              <div class="flex items-center gap-1 shrink-0">
-                ${unread > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-[#2077cf] text-white text-[10px] font-extrabold font-mono">+${unread}</span>` : ''}
-                <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold font-mono ${unread > 0 ? 'bg-sky-500/15 text-[#145594] dark:text-sky-300' : 'bg-slate-200/70 dark:bg-white/[0.08] text-slate-500 dark:text-sky-100/60'}">💬 ${cnt}</span>
-              </div>
-            </div>
-            <p class="text-xs text-slate-700 dark:text-white/85 line-clamp-2 break-words leading-relaxed">${escapeHtml(t.description || 'Задание на прикреплённых материалах')}</p>
-            <div class="flex items-center justify-between gap-2 pt-1">
-              ${isDone ? `
-                <button type="button" onclick="unmarkDone(${t.id}, this)" class="px-2.5 py-1 rounded-full bg-white dark:bg-white/[0.10] text-slate-600 dark:text-white/85 text-[11px] font-bold active:scale-95 transition">Вернуть</button>
-              ` : '<span></span>'}
-              <button type="button" onclick="openCommentsDrawer(${t.id})" class="px-3.5 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-[11.5px] font-bold flex items-center gap-1.5 active:scale-95 transition">
-                <span>Открыть чат</span>
-              </button>
-            </div>
+      const chunks = [];
+      if (activeChats.length) {
+        chunks.push(activeChats.map(t => _renderDiscussionRowHtml(t, false)).join(''));
+      } else {
+        chunks.push(`
+          <div class="py-8 px-6 text-center text-[13px] text-slate-400 dark:text-sky-100/55">
+            Активных обсуждений нет
           </div>
-        `;
-      }).join('');
+        `);
+      }
+
+      if (archivedChats.length > 0) {
+        chunks.push(`
+          <div id="discussions-archive-toggle" onclick="toggleDiscussionsArchive()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleDiscussionsArchive();}" role="button" tabindex="0" aria-expanded="${discussionsArchiveExpanded ? 'true' : 'false'}" class="px-4 sm:px-5 py-3 flex items-center justify-between gap-2 text-[13px] font-medium text-slate-500 dark:text-sky-100/65 hover:bg-[#f4f7fc] active:bg-[#eaf2fc] dark:hover:bg-white/[0.04] cursor-pointer select-none transition">
+            <span>Архив (${archivedChats.length})</span>
+            <span class="text-base leading-none text-slate-400 dark:text-sky-100/45 transition-transform ${discussionsArchiveExpanded ? 'rotate-90' : ''}" aria-hidden="true">›</span>
+          </div>
+        `);
+        if (discussionsArchiveExpanded) {
+          chunks.push(archivedChats.map(t => _renderDiscussionRowHtml(t, true)).join(''));
+        }
+      }
+
+      container.innerHTML = chunks.join('');
     }
 
     let commentsLoading = false;
@@ -7149,10 +7011,9 @@
     }
 
     function formatCommentTime(ts) {
-      if (!ts) return '';
+      const d = parseCommentDate(ts);
+      if (!d) return ts || '';
       try {
-        const d = new Date(ts);
-        if (isNaN(d.getTime())) return ts;
         const now = new Date();
         const diffMs = now - d;
         const diffMins = Math.floor(diffMs / 60000);
@@ -7164,7 +7025,7 @@
         }
         return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
       } catch (e) {
-        return ts;
+        return ts || '';
       }
     }
 
@@ -7189,10 +7050,24 @@
 
         if (badge) badge.textContent = comments.length;
 
-        // Синхронизируем локальный счетчик и помечаем диалог прочитанным
+        // Синхронизируем локальный счетчик, последнее сообщение и помечаем диалог прочитанным
         const t = (allTasks || []).find(item => item.id === taskId);
         if (t) {
           t.comments_count = comments.length;
+          const lastC = comments.length ? comments[comments.length - 1] : null;
+          if (lastC) {
+            const lcText = String(lastC.text || '').trim();
+            t.last_comment = {
+              id: lastC.id,
+              user_id: lastC.user_id,
+              author_name: lastC.author_name || lastC.author_nick || '',
+              text: lcText,
+              has_photo: Boolean(lastC.has_photo || lcText.startsWith('[PHOTO]') || lcText.startsWith('📷')),
+              created_at: lastC.created_at || ''
+            };
+          } else {
+            t.last_comment = null;
+          }
         }
         markTaskCommentsRead(taskId, comments.length);
         updateDiscussionsBadge();
@@ -8284,6 +8159,7 @@
         updateProgressBar();
         renderTasks();
         renderWorkloadRibbon();
+        _consumePendingDeepLinkChat();
       } catch (err) {
         console.error("Error in loadTasks:", err);
         if (err?.authBlocked || err?.status === 401 || err?.status === 403) {
@@ -8608,7 +8484,10 @@
           photoView.classList.remove('hidden');
           photoView.classList.add('flex');
         }
-        if (subtitle) subtitle.innerText = 'Оригинальный печатный бланк aSc Расписание';
+        if (subtitle) {
+          subtitle.innerText = '';
+          subtitle.classList.add('hidden');
+        }
         if (toggleBtn) {
           toggleBtn.innerHTML = '<span>По дням</span>';
         }
@@ -8622,9 +8501,17 @@
           gridView.classList.remove('hidden');
           gridView.classList.add('flex');
         }
-        if (subtitle) subtitle.innerText = is10A ? 'Интерактивная сетка недели' : `Класс ${cls}`;
+        if (subtitle) {
+          if (is10A) {
+            subtitle.innerText = '';
+            subtitle.classList.add('hidden');
+          } else {
+            subtitle.innerText = `Класс ${cls}`;
+            subtitle.classList.remove('hidden');
+          }
+        }
         if (toggleBtn) {
-          toggleBtn.innerHTML = '<span>Фото бланка</span>';
+          toggleBtn.innerHTML = '<span>Бланк</span>';
         }
         renderScheduleGridView();
       } else {
@@ -8638,7 +8525,7 @@
         }
         if (dayView) dayView.classList.remove('hidden');
         if (toggleBtn) {
-          toggleBtn.innerHTML = '<span>Сетка недели</span>';
+          toggleBtn.innerHTML = '<span>Неделя</span>';
         }
 
         let targetDay = view;
@@ -8648,10 +8535,13 @@
         }
 
         if (subtitle) {
-          const isToday = targetDay === getTodayDayIndex();
-          subtitle.innerText = is10A
-            ? `${SCHEDULE_DAY_FULL[targetDay]}${isToday ? ' · Сегодня' : ''}`
-            : `Класс ${cls} · Расписание пока не добавлено`;
+          if (is10A) {
+            subtitle.innerText = '';
+            subtitle.classList.add('hidden');
+          } else {
+            subtitle.innerText = `Класс ${cls}`;
+            subtitle.classList.remove('hidden');
+          }
         }
         renderScheduleDayView(targetDay);
       }
@@ -9228,13 +9118,15 @@
 
       const todayIdx = getTodayDayIndex();
       const dayNames = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт'];
+      const maxCols = Math.max(7, ...dayNames.map((_, idx) => (Array.isArray(SCHEDULE_DATA[idx]) ? SCHEDULE_DATA[idx].length : 0)));
+      const gridColsStyle = `grid-template-columns: 44px repeat(${maxCols}, minmax(76px, 1fr));`;
 
-      // Шапка со звонками (8 колонок)
+      // Шапка со звонками
       let headerHtml = `
-        <div class="grid grid-cols-[52px_repeat(8,minmax(76px,1fr))] gap-1.5 pb-1.5 mb-1.5">
+        <div class="grid gap-1.5 pb-1.5 mb-1.5 px-1.5" style="${gridColsStyle}">
           <div class="sticky left-0 z-10 bg-white/95 dark:bg-[#0e223b]/95 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-center rounded-xl">День</div>
       `;
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < maxCols; i++) {
         const t = SCHEDULE_TIMES[i] || { start: '', end: '' };
         headerHtml += `
           <div class="flex flex-col items-center justify-center py-1.5 px-1 rounded-xl bg-[#f4f7fc] dark:bg-white/[0.06] text-center">
@@ -9259,7 +9151,7 @@
           : 'bg-white dark:bg-[#142b47] text-slate-700 dark:text-white/85';
 
         rowsHtml += `
-          <div class="${rowBorder} grid grid-cols-[52px_repeat(8,minmax(76px,1fr))] gap-1.5 items-center">
+          <div class="${rowBorder} grid gap-1.5 items-center" style="${gridColsStyle}">
             <!-- Липкая метка дня -->
             <div class="sticky left-0 z-10 h-16 rounded-[14px] flex flex-col items-center justify-center text-xs font-extrabold ${stickyBg}">
               <span>${dayNames[dayIdx]}</span>
@@ -9268,7 +9160,7 @@
         `;
 
         let col = 0;
-        while (col < 8) {
+        while (col < maxCols) {
           const item = slots[col];
           if (!item) {
             rowsHtml += `<div class="h-16 rounded-[14px] bg-slate-200/40 dark:bg-white/[0.025] flex items-center justify-center text-[11px] text-slate-400/35 select-none">—</div>`;
@@ -9544,199 +9436,228 @@
     // ========================================================
     // ⚙️ НАСТРОЙКИ ЛИЧНЫХ УВЕДОМЛЕНИЙ
     // ========================================================
+    const NOTIF_TIME_PRESETS = ['07:30', '15:00', '18:00', '20:00', '21:00'];
     let userCustomTimes = [];
+    let notifMasterEnabled = true;
+    let notif18Enabled = true;
 
-    // --- Цифровой регулятор времени (Custom Time Stepper) ---
-    let customTimeHour = 7;
-    let customTimeMinute = 30;
-
-    function updateCustomTimeStepperDisplay() {
-      const hEl = document.getElementById('custom-time-hour');
-      const mEl = document.getElementById('custom-time-min');
-      if (hEl) hEl.textContent = String(customTimeHour).padStart(2, '0');
-      if (mEl) mEl.textContent = String(customTimeMinute).padStart(2, '0');
-    }
-
-    function adjustCustomTimeHour(delta) {
-      customTimeHour = (customTimeHour + delta + 24) % 24;
-      updateCustomTimeStepperDisplay();
-      soundFx.playTap();
-      triggerHaptic('light');
-    }
-
-    function adjustCustomTimeMinute(delta) {
-      let m = customTimeMinute + delta;
-      if (m >= 60) {
-        m = 0;
-        customTimeHour = (customTimeHour + 1) % 24;
-      } else if (m < 0) {
-        m = 55;
-        customTimeHour = (customTimeHour - 1 + 24) % 24;
-      }
-      customTimeMinute = m;
-      updateCustomTimeStepperDisplay();
-      soundFx.playTap();
-      triggerHaptic('light');
-    }
-
-    function setCustomTimeMinute(val) {
-      customTimeMinute = Math.max(0, Math.min(55, parseInt(val, 10) || 0));
-      updateCustomTimeStepperDisplay();
-      soundFx.playTap();
-      triggerHaptic('selection');
-    }
-
-    function addCustomTimeFromStepper() {
-      const hh = String(customTimeHour).padStart(2, '0');
-      const mm = String(customTimeMinute).padStart(2, '0');
-      addCustomTime(`${hh}:${mm}`);
-    }
-
-    async function addCustomTime(timeStr) {
-      if (!timeStr) return;
-      let t = timeStr.trim();
-      // Нормализуем HH:MM
+    function _normalizeNotifTimeStr(timeStr) {
+      if (!timeStr) return '';
+      let t = String(timeStr).trim();
       if (t.length === 4 && t.indexOf(':') === 1) t = '0' + t;
-      if (!userCustomTimes.includes(t)) {
+      return /^\d{2}:\d{2}$/.test(t) ? t : '';
+    }
+
+    function updateNotifMasterSectionsUI() {
+      const master = document.getElementById('notif-toggle-master');
+      if (master) master.checked = Boolean(notifMasterEnabled);
+      ['notif-times-section', 'notif-cats-section'].forEach((id) => {
+        const sec = document.getElementById(id);
+        if (!sec) return;
+        sec.classList.toggle('opacity-45', !notifMasterEnabled);
+        sec.classList.toggle('pointer-events-none', !notifMasterEnabled);
+      });
+    }
+
+    function renderNotifTimeChips() {
+      const container = document.getElementById('notif-time-chips');
+      if (!container) return;
+
+      const extraTimes = (userCustomTimes || []).filter((t) => t && !NOTIF_TIME_PRESETS.includes(t));
+      const chipsHtml = NOTIF_TIME_PRESETS.map((t) => {
+        const active = t === '18:00' ? Boolean(notif18Enabled) : userCustomTimes.includes(t);
+        const cls = active
+          ? 'px-3 py-1.5 rounded-full text-xs font-mono font-bold bg-[#2077cf] text-white shadow-2xs transition active:scale-95'
+          : 'px-3 py-1.5 rounded-full text-xs font-mono font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white/85 hover:text-[#2077cf] transition active:scale-95';
+        return `<button type="button" data-notif-time="${t}" onclick="toggleTimeChip('${t}')" class="${cls}">${t}</button>`;
+      }).join('');
+
+      const customHtml = extraTimes.map((t) => `
+        <span class="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-mono font-bold bg-[#2077cf] text-white shadow-2xs">
+          <span>${escapeHtml(t)}</span>
+          <button type="button" onclick="removeCustomTime('${escapeHtml(t)}')" aria-label="Удалить ${escapeHtml(t)}" class="w-4 h-4 rounded-full bg-white/20 hover:bg-white/35 text-white flex items-center justify-center text-[10px] font-bold transition active:scale-90">✕</button>
+        </span>
+      `).join('');
+
+      const pickerHtml = `
+        <button type="button" id="custom-time-open-btn" onclick="toggleCustomTimePicker()" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white dark:bg-white/[0.10] text-[#2077cf] dark:text-sky-300 border border-[#2077cf]/25 dark:border-sky-400/25 hover:border-[#2077cf]/50 active:scale-95 transition inline-flex items-center gap-1 select-none shrink-0">
+          <span>+ Своё</span>
+        </button>
+      `;
+
+      container.innerHTML = chipsHtml + customHtml + pickerHtml;
+    }
+
+    async function toggleMasterNotifs(enabled) {
+      notifMasterEnabled = Boolean(enabled);
+      if (!notifMasterEnabled) closeCustomTimePicker(true);
+      try {
+        const key = `hw_notif_paused_18_${userId}`;
+        if (notifMasterEnabled) {
+          const saved18 = localStorage.getItem(key);
+          if (saved18 === '1') notif18Enabled = true;
+          else if (!notif18Enabled && userCustomTimes.length === 0) notif18Enabled = true;
+          localStorage.removeItem(key);
+        } else {
+          localStorage.setItem(key, notif18Enabled ? '1' : '0');
+        }
+      } catch (e) {}
+
+      soundFx.playTap();
+      triggerHaptic(notifMasterEnabled ? 'success' : 'light');
+      updateNotifMasterSectionsUI();
+      renderNotifTimeChips();
+      await saveAllNotifPrefs();
+    }
+
+    async function toggleTimeChip(timeStr) {
+      const t = _normalizeNotifTimeStr(timeStr);
+      if (!t) return;
+      notifMasterEnabled = true;
+      try { localStorage.removeItem(`hw_notif_paused_18_${userId}`); } catch (e) {}
+
+      if (t === '18:00') {
+        notif18Enabled = !notif18Enabled;
+      } else if (userCustomTimes.includes(t)) {
+        userCustomTimes = userCustomTimes.filter((x) => x !== t);
+      } else {
         userCustomTimes.push(t);
         userCustomTimes.sort();
       }
-      renderCustomTimesList();
+
+      if (!notif18Enabled && userCustomTimes.length === 0) {
+        notifMasterEnabled = false;
+        try { localStorage.setItem(`hw_notif_paused_18_${userId}`, '0'); } catch (e) {}
+      }
+
+      soundFx.playTap();
+      triggerHaptic('selection');
+      updateNotifMasterSectionsUI();
+      renderNotifTimeChips();
+      await saveAllNotifPrefs();
+    }
+
+    function toggleCustomTimePicker() {
+      const row = document.getElementById('custom-time-picker-row');
+      const inp = document.getElementById('custom-time-native-input');
+      if (!row || !inp) return;
+
+      const isOpen = !row.classList.contains('hidden');
+      if (isOpen) {
+        closeCustomTimePicker();
+        return;
+      }
+
+      if (!inp.value) inp.value = '19:00';
+      row.classList.remove('hidden');
+      soundFx.playTap();
+      triggerHaptic('light');
+      try { inp.focus({ preventScroll: true }); } catch (e) { try { inp.focus(); } catch (_) {} }
+      try {
+        if (typeof inp.showPicker === 'function') {
+          inp.showPicker();
+        }
+      } catch (e) {}
+    }
+
+    function closeCustomTimePicker(silent = false) {
+      const row = document.getElementById('custom-time-picker-row');
+      if (!row) return;
+      row.classList.add('hidden');
+      if (!silent) soundFx.playTap();
+    }
+
+    async function confirmCustomTimePicker() {
+      const inp = document.getElementById('custom-time-native-input');
+      const val = _normalizeNotifTimeStr(inp?.value || '');
+      if (!val) {
+        showToast('Укажите время ЧЧ:ММ', 'warning');
+        try { inp?.focus(); } catch (e) {}
+        return;
+      }
+      closeCustomTimePicker(true);
+      await addCustomTime(val);
+    }
+
+    function onNativeCustomTimePick(inp) {
+      const val = String(inp?.value || '').trim();
+      if (inp) inp.value = '';
+      if (val) addCustomTime(val);
+    }
+
+    async function addCustomTime(timeStr) {
+      const t = _normalizeNotifTimeStr(timeStr);
+      if (!t) return;
+      notifMasterEnabled = true;
+      try { localStorage.removeItem(`hw_notif_paused_18_${userId}`); } catch (e) {}
+      if (t === '18:00') {
+        notif18Enabled = true;
+      } else if (!userCustomTimes.includes(t)) {
+        userCustomTimes.push(t);
+        userCustomTimes.sort();
+      }
+      updateNotifMasterSectionsUI();
+      renderNotifTimeChips();
       soundFx.playTap();
       triggerHaptic('success');
       await saveAllNotifPrefs();
     }
 
     async function removeCustomTime(timeStr) {
-      userCustomTimes = userCustomTimes.filter(t => t !== timeStr);
-      renderCustomTimesList();
+      if (timeStr === '18:00') {
+        notif18Enabled = false;
+      } else {
+        userCustomTimes = userCustomTimes.filter((t) => t !== timeStr);
+      }
+      if (!notif18Enabled && userCustomTimes.length === 0) {
+        notifMasterEnabled = false;
+      }
+      updateNotifMasterSectionsUI();
+      renderNotifTimeChips();
       soundFx.playTap();
       triggerHaptic('light');
       await saveAllNotifPrefs();
-    }
-
-    function toggleQuickCustomTime(timeStr) {
-      if (!timeStr) return;
-      if (userCustomTimes.includes(timeStr)) {
-        removeCustomTime(timeStr);
-      } else {
-        addCustomTime(timeStr);
-      }
-    }
-
-    function renderCustomTimesList() {
-      const list = document.getElementById('custom-times-list');
-      if (!list) return;
-      if (!userCustomTimes || userCustomTimes.length === 0) {
-        list.innerHTML = `
-          <div class="w-full text-center py-2 px-3 rounded-xl bg-white/75 dark:bg-white/[0.04] text-[11px] text-slate-400 dark:text-sky-100/60">
-            Дополнительное время не добавлено — выберите ниже
-          </div>`;
-      } else {
-        list.innerHTML = userCustomTimes.map(t => `
-          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#2077cf] text-white shadow-2xs animate-fadeIn">
-            <span class="font-mono font-bold">${t}</span>
-            <button type="button" onclick="removeCustomTime('${t}')" title="Удалить это время" class="w-4 h-4 rounded-full bg-white/20 hover:bg-white/35 text-white flex items-center justify-center text-[10px] font-bold transition active:scale-90">✕</button>
-          </span>
-        `).join('');
-      }
-
-      // Подсвечиваем активные пресетные кнопки
-      const presetIds = ['0700', '1430', '1500', '1900', '2000', '2100'];
-      const presetTimes = ['07:00', '14:30', '15:00', '19:00', '20:00', '21:00'];
-      presetTimes.forEach((timeVal, idx) => {
-        const btnId = `quick-time-btn-${presetIds[idx]}`;
-        const btn = document.getElementById(btnId);
-        if (!btn) return;
-        if (userCustomTimes.includes(timeVal)) {
-          btn.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#2077cf] text-white shadow-2xs transition active:scale-95 shrink-0 flex items-center gap-1';
-          btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" class="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg><span>${timeVal}</span>`;
-        } else {
-          btn.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white hover:text-[#2077cf] transition active:scale-95 shrink-0 flex items-center gap-1';
-          btn.innerHTML = `<span>+</span><span>${timeVal}</span>`;
-        }
-      });
-
-      updateNotifSummaryText();
-    }
-
-    async function setNotifTasksPreset(type) {
-      soundFx.playTap();
-      const ttd = document.getElementById('notif-toggle-today');
-      const ttm = document.getElementById('notif-toggle-tomorrow');
-      const t2d = document.getElementById('notif-toggle-2days');
-      const tod = document.getElementById('notif-toggle-overdue');
-      if (type === 'all') {
-        if (ttd) ttd.checked = true;
-        if (ttm) ttm.checked = true;
-        if (t2d) t2d.checked = true;
-        if (tod) tod.checked = true;
-        showToast('Выбран пресет: Все категории', 'info');
-      } else if (type === 'urgent') {
-        if (ttd) ttd.checked = true;
-        if (ttm) ttm.checked = true;
-        if (t2d) t2d.checked = false;
-        if (tod) tod.checked = false;
-        showToast('Выбран пресет: Срочные задания', 'info');
-      }
-      triggerHaptic('success');
-      await saveAllNotifPrefs();
-    }
-
-    function updateNotifSummaryText() {
-      const summaryEl = document.getElementById('notif-summary-text');
-      if (!summaryEl) return;
-      const t18 = document.getElementById('notif-toggle-18')?.checked ?? true;
-      const activeTimes = [];
-      if (t18) activeTimes.push('18:00');
-      if (Array.isArray(userCustomTimes)) {
-        userCustomTimes.forEach(t => {
-          if (t && !activeTimes.includes(t)) activeTimes.push(t);
-        });
-      }
-      if (activeTimes.length === 0) {
-        summaryEl.innerText = 'Напоминания на паузе';
-      } else {
-        summaryEl.innerText = `Активно: ${activeTimes.join(', ')}`;
-      }
     }
 
     async function loadNotifPrefs() {
       const sToggle = document.getElementById('sound-toggle');
       if (sToggle) sToggle.checked = soundFx.enabled;
 
-      const volSlider = document.getElementById('sound-volume-slider');
-      const volLabel = document.getElementById('sound-volume-label');
-      const volCont = document.getElementById('sound-volume-container');
-      const curPct = Math.round(soundFx.volume * 100);
-      if (volSlider) volSlider.value = curPct;
-      if (volLabel) volLabel.innerText = `${curPct}%`;
-      if (volCont) {
-        volCont.style.opacity = soundFx.enabled ? '1' : '0.4';
-        volCont.style.pointerEvents = soundFx.enabled ? 'auto' : 'none';
-      }
-      updateSoundPresetUI();
+      updateNotifMasterSectionsUI();
+      renderNotifTimeChips();
 
       try {
         const res = await fetch(`/api/notifications/prefs?user_id=${userId}`);
         if (!res.ok) return;
         const data = await res.json();
-        const t18 = document.getElementById('notif-toggle-18');
         const ttd = document.getElementById('notif-toggle-today');
         const ttm = document.getElementById('notif-toggle-tomorrow');
         const t2d = document.getElementById('notif-toggle-2days');
         const tod = document.getElementById('notif-toggle-overdue');
-        if (t18) t18.checked = data.notify_18 !== false;
         if (ttd) ttd.checked = data.notify_today !== false;
         if (ttm) ttm.checked = data.notify_tomorrow !== false;
         if (t2d) t2d.checked = data.notify_2days !== false;
         if (tod) tod.checked = data.notify_overdue !== false;
 
-        userCustomTimes = Array.isArray(data.custom_times)
+        const rawCustom = Array.isArray(data.custom_times)
           ? data.custom_times
-          : (data.custom_time ? data.custom_time.split(',').map(s => s.trim()).filter(Boolean) : []);
-        renderCustomTimesList();
-        updateCustomTimeStepperDisplay();
+          : (data.custom_time ? data.custom_time.split(',').map((s) => s.trim()).filter(Boolean) : []);
+        const includes18 = rawCustom.includes('18:00');
+        userCustomTimes = rawCustom.filter((t) => t && t !== '18:00');
+
+        const srv18 = data.notify_18 !== false;
+        const srvCustom = Boolean(data.notify_custom && (userCustomTimes.length > 0 || includes18));
+        notifMasterEnabled = srv18 || srvCustom;
+        if (notifMasterEnabled) {
+          notif18Enabled = srv18 || (includes18 && Boolean(data.notify_custom));
+        } else {
+          let paused18 = null;
+          try { paused18 = localStorage.getItem(`hw_notif_paused_18_${userId}`); } catch (e) {}
+          notif18Enabled = paused18 === '1' || (paused18 !== '0' && userCustomTimes.length === 0);
+        }
+
+        updateNotifMasterSectionsUI();
+        renderNotifTimeChips();
       } catch (err) {
         console.warn('Could not load notif prefs:', err);
       }
@@ -9747,56 +9668,10 @@
       if (!toggle) return;
       const newState = soundFx.toggle(toggle.checked);
       toggle.checked = newState;
-      const volCont = document.getElementById('sound-volume-container');
-      if (volCont) {
-        volCont.style.opacity = newState ? '1' : '0.4';
-        volCont.style.pointerEvents = newState ? 'auto' : 'none';
-      }
       triggerHaptic('light');
     }
 
-    let soundVolDebounce = null;
-    function onSoundVolumeChange(val) {
-      const parsed = parseInt(val, 10);
-      const pct = Math.max(5, Math.min(100, Number.isFinite(parsed) ? parsed : 100));
-      const label = document.getElementById('sound-volume-label');
-      if (label) label.innerText = `${pct}%`;
-      const icon = document.getElementById('sound-speaker-icon');
-      if (icon) {
-        if (pct <= 20) {
-          icon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/></svg>`;
-        } else if (pct <= 70) {
-          icon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
-        } else {
-          icon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
-        }
-      }
-      soundFx.setVolume(pct / 100);
-      clearTimeout(soundVolDebounce);
-      soundVolDebounce = setTimeout(() => {
-        soundFx.playTap();
-      }, 120);
-    }
-
-    function updateSoundPresetUI() {
-      const grid = document.getElementById('sound-preset-grid');
-      if (!grid) return;
-      const cur = soundFx.preset || 'drop';
-      grid.querySelectorAll('button[data-preset]').forEach((btn) => {
-        const active = btn.dataset.preset === cur;
-        btn.className = active
-          ? 'py-1.5 px-1 rounded-xl text-[10.5px] font-bold bg-[#2077cf] text-white transition active:scale-95 truncate shadow-2xs'
-          : 'py-1.5 px-1 rounded-xl text-[10.5px] font-semibold bg-white dark:bg-white/[0.08] text-slate-700 dark:text-white/80 hover:text-[#2077cf] transition active:scale-95 truncate';
-      });
-    }
-
-    function selectSoundPreset(preset) {
-      soundFx.setPreset(preset);
-      updateSoundPresetUI();
-      triggerHaptic('light');
-    }
-
-    // --- Управление виброоткликом (Haptics) ---
+    // --- Управление виброоткликом ---
     function isHapticsEnabled() {
       return localStorage.getItem('hw_haptics_enabled') !== 'false';
     }
@@ -9813,9 +9688,6 @@
       soundFx.playTap();
       if (enabled) {
         triggerHaptic('success', true);
-        showToast('Виброотклик включен', 'success');
-      } else {
-        showToast('Виброотклик отключен', 'info');
       }
     }
 
@@ -9838,8 +9710,6 @@
       soundFx.playTap();
       triggerHaptic('selection');
       applyTheme(mode, true);
-      const name = mode === 'dark' ? 'Тёмная' : (mode === 'light' ? 'Светлая' : 'Автоматическая');
-      showToast(`Выбрана тема: ${name}`, 'info');
     }
 
     function updateThemeCardsUI(currentMode) {
@@ -9848,7 +9718,7 @@
       if (label) {
         if (mode === 'dark') label.innerText = 'Тёмная';
         else if (mode === 'light') label.innerText = 'Светлая';
-        else label.innerText = 'Авто (Telegram)';
+        else label.innerText = 'Авто';
       }
 
       ['dark', 'light', 'auto'].forEach(m => {
@@ -9867,18 +9737,6 @@
       });
     }
 
-    // --- Массовое включение / отключение уведомлений ---
-    async function toggleAllNotifs(enable) {
-      soundFx.playTap();
-      triggerHaptic('success');
-      ['18', 'today', 'tomorrow', '2days', 'overdue'].forEach(id => {
-        const el = document.getElementById(`notif-toggle-${id}`);
-        if (el) el.checked = !!enable;
-      });
-      await saveAllNotifPrefs();
-      showToast(enable ? 'Напоминание в 18:00 включено' : 'Напоминания поставлены на паузу', 'info');
-    }
-
     // --- Копирование ID пользователя ---
     function copyUserId() {
       soundFx.playTap();
@@ -9894,9 +9752,9 @@
           document.execCommand('copy');
           document.body.removeChild(ta);
         }
-        showToast(`✓ ID скопирован: ${userId}`, 'success');
+        showToast(`ID скопирован: ${userId}`, 'success');
       } catch (e) {
-        showToast(`Ваш ID: ${userId}`, 'info');
+        showToast(`ID: ${userId}`, 'info');
       }
     }
 
@@ -9921,10 +9779,10 @@
         if (navigator.serviceWorker?.controller) {
           navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_PWA_CACHE' });
         }
-        showToast('Кэш данных успешно очищен', 'success');
+        showToast('Кэш очищен', 'success');
         await refreshAllAppData();
       } catch (e) {
-        showToast('Кэш обновлен', 'info');
+        showToast('Кэш обновлён', 'info');
       }
     }
 
@@ -9934,22 +9792,23 @@
     }
 
     async function saveAllNotifPrefs() {
-      const t18 = document.getElementById('notif-toggle-18');
       const ttd = document.getElementById('notif-toggle-today');
       const ttm = document.getElementById('notif-toggle-tomorrow');
       const t2d = document.getElementById('notif-toggle-2days');
       const tod = document.getElementById('notif-toggle-overdue');
+      const send18 = Boolean(notifMasterEnabled && notif18Enabled);
+      const sendCustom = Boolean(notifMasterEnabled && userCustomTimes.length > 0);
       const payload = {
         user_id: userId,
         notify_08: false,
         notify_16: false,
-        notify_18: t18 ? t18.checked : true,
+        notify_18: send18,
         notify_weekly: false,
         notify_today: ttd ? ttd.checked : true,
         notify_tomorrow: ttm ? ttm.checked : true,
         notify_2days: t2d ? t2d.checked : true,
         notify_overdue: tod ? tod.checked : true,
-        notify_custom: userCustomTimes.length > 0,
+        notify_custom: sendCustom,
         custom_time: userCustomTimes.join(', '),
         custom_times: userCustomTimes,
       };
@@ -9962,11 +9821,10 @@
         if (res.ok) {
           const data = await res.json();
           if (data.prefs && Array.isArray(data.prefs.custom_times)) {
-            userCustomTimes = data.prefs.custom_times;
-            renderCustomTimesList();
+            userCustomTimes = data.prefs.custom_times.filter((t) => t && t !== '18:00');
+            renderNotifTimeChips();
           }
           showNotifSavedBadge();
-          updateNotifSummaryText();
         }
       } catch (err) {
         console.error('Error saving notif prefs:', err);
@@ -9987,25 +9845,6 @@
         badge.classList.add('opacity-0');
         setTimeout(() => badge.classList.add('hidden'), 300);
       }, 2500);
-    }
-
-    async function resetNotifsToDefault() {
-      soundFx.playTap();
-      const t18 = document.getElementById('notif-toggle-18');
-      const ttd = document.getElementById('notif-toggle-today');
-      const ttm = document.getElementById('notif-toggle-tomorrow');
-      const t2d = document.getElementById('notif-toggle-2days');
-      const tod = document.getElementById('notif-toggle-overdue');
-      if (t18) t18.checked = true;
-      if (ttd) ttd.checked = true;
-      if (ttm) ttm.checked = true;
-      if (t2d) t2d.checked = true;
-      if (tod) tod.checked = true;
-      userCustomTimes = [];
-      renderCustomTimesList();
-      triggerHaptic('success');
-      await saveAllNotifPrefs();
-      showToast('↺ Настройки сброшены (ежедневно в 18:00)', 'info');
     }
 
     function switchSettingsTab(tabName, opts = {}) {
@@ -10033,7 +9872,7 @@
 
     function populateSettingsProfile() {
       const avatarEl = document.getElementById('settings-profile-avatar');
-      if (avatarEl) avatarEl.innerHTML = renderAvatarElement(userId, 'w-14 h-14 rounded-full text-base', userName);
+      if (avatarEl) avatarEl.innerHTML = renderAvatarElement(userId, 'w-12 h-12 rounded-full text-sm', userName);
 
       const nameEl = document.getElementById('settings-profile-name');
       if (nameEl) nameEl.innerText = userName;
@@ -10042,14 +9881,19 @@
       if (nickEl) nickEl.innerText = userNick;
 
       const idEl = document.getElementById('settings-profile-id');
-      if (idEl) idEl.innerText = `ID: ${userId}`;
+      if (idEl) idEl.innerText = userId ? String(userId) : '—';
+
+      const verEl = document.getElementById('settings-app-version');
+      if (verEl && typeof CLIENT_APP_VERSION !== 'undefined') {
+        verEl.innerText = CLIENT_APP_VERSION;
+      }
 
       const platformEl = document.getElementById('settings-platform-label');
       if (platformEl) {
-        if (tg && tg.initData) {
+        if (isInTelegramMiniApp()) {
           platformEl.innerText = 'Telegram WebApp';
         } else if (isPwaStandalone()) {
-          platformEl.innerText = 'PWA (Установлено)';
+          platformEl.innerText = 'PWA';
         } else {
           platformEl.innerText = 'Веб-браузер';
         }
@@ -10068,36 +9912,22 @@
     async function refreshAllAppData() {
       soundFx.playTap();
       triggerHaptic('success');
-      showToast('Обновление данных...', 'info');
+      showToast('Обновление...', 'info');
       try {
         await Promise.all([
           loadTasks(),
           loadLeaderboard()
         ]);
-        showToast('Данные успешно обновлены', 'success');
+        showToast('Обновлено', 'success');
       } catch (err) {
-        showToast('Ошибка при обновлении', 'warning');
-      }
-    }
-
-    function testSoundEffect() {
-      soundFx.playSuccess();
-      showToast('Звук интерфейса активен', 'info');
-    }
-
-    function testHapticFeedback() {
-      if (tg?.HapticFeedback) {
-        tg.HapticFeedback.notificationOccurred('success');
-        showToast('Виброотклик Telegram сработал', 'info');
-      } else {
-        showToast('Виброотклик активен на мобильных устройствах в Telegram', 'info');
+        showToast('Ошибка обновления', 'warning');
       }
     }
 
     function _prepareProfileSettingsTab(subTab = 'profile') {
       switchSettingsTab(subTab || 'profile', { silent: true });
-      updateCustomTimeStepperDisplay();
-      updateNotifSummaryText();
+      updateNotifMasterSectionsUI();
+      renderNotifTimeChips();
       loadNotifPrefs();
       populateSettingsProfile();
       updateThemeCardsUI(localStorage.getItem('school_theme') || 'dark');
@@ -10124,7 +9954,7 @@
     }
 
     // ========================================================
-    // 🍁 ОПТИМИЗИРОВАННЫЙ ОСЕННИЙ ЛИСТОПАД (DIRECT MATRIX, ADAPTIVE FPS)
+    // ❄️ СЕЗОННАЯ АНИМАЦИЯ ФОНА (АВТО ПО МЕСЯЦУ, ВЫКЛ. ПО УМОЛЧАНИЮ)
     // ========================================================
     let autumnLeavesRunning = false;
     let autumnLeavesAnimId = null;
@@ -10132,84 +9962,71 @@
     let autumnResizeFn = null;
     let autumnRenderFn = null;
     let autumnSpritesCache = null;
+    let autumnSpritesSeason = '';
     let autumnLastNow = 0;
     let autumnIsFastScrolling = false;
     let autumnScrollTimer = null;
 
-    function getAutumnLeafSprites() {
-      if (autumnSpritesCache) return autumnSpritesCache;
+    function getCurrentAmbientSeason() {
+      return 'winter';
+    }
 
-      function createMapleCanvas(col1, col2, softMode) {
+    function getAutumnLeafSprites(season = 'winter') {
+      if (autumnSpritesCache && autumnSpritesSeason === 'winter') return autumnSpritesCache;
+
+      function createSnowOrbCanvas(softMode) {
         const c = document.createElement('canvas');
         c.width = 48;
         c.height = 48;
         const cx = c.getContext('2d');
-        const grad = cx.createLinearGradient(10, 4, 38, 44);
-        grad.addColorStop(0, col1);
-        grad.addColorStop(1, col2);
+        const grad = cx.createRadialGradient(24, 24, 2, 24, 24, 18);
+        grad.addColorStop(0, softMode ? 'rgba(240, 249, 255, 0.72)' : 'rgba(255, 255, 255, 0.90)');
+        grad.addColorStop(0.45, softMode ? 'rgba(186, 230, 253, 0.30)' : 'rgba(224, 242, 254, 0.48)');
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
         cx.fillStyle = grad;
-        if (softMode) cx.globalAlpha = 0.62;
-
         cx.beginPath();
-        const pts = [
-          [24, 4], [26, 12], [32, 10], [29, 16], [37, 14],
-          [33, 20], [41, 22], [35, 27], [42, 30], [34, 34],
-          [38, 39], [28, 37], [27, 44], [25, 44], [24, 37],
-          [21, 39], [24, 34], [16, 30], [23, 27], [17, 22],
-          [25, 20], [21, 14], [29, 16], [26, 12]
-        ];
-        cx.moveTo(pts[0][0], pts[0][1]);
-        for (let i = 1; i < pts.length; i++) cx.lineTo(pts[i][0], pts[i][1]);
-        cx.closePath();
+        cx.arc(24, 24, 18, 0, Math.PI * 2);
         cx.fill();
-
-        if (!softMode) {
-          cx.strokeStyle = col2;
-          cx.lineWidth = 1.25;
-          cx.beginPath();
-          cx.moveTo(25, 34);
-          cx.lineTo(26, 45);
-          cx.stroke();
-        }
         return c;
       }
 
-      function createBirchCanvas(col1, col2, softMode) {
+      function createSnowCrystalCanvas(tintColor, softMode) {
         const c = document.createElement('canvas');
         c.width = 48;
         c.height = 48;
         const cx = c.getContext('2d');
-        const grad = cx.createLinearGradient(12, 4, 36, 42);
-        grad.addColorStop(0, col1);
-        grad.addColorStop(1, col2);
-        cx.fillStyle = grad;
-        if (softMode) cx.globalAlpha = 0.58;
-
-        cx.beginPath();
-        cx.moveTo(24, 6);
-        cx.bezierCurveTo(36, 12, 40, 29, 25, 40);
-        cx.bezierCurveTo(10, 29, 12, 12, 24, 6);
-        cx.closePath();
-        cx.fill();
-
-        if (!softMode) {
-          cx.strokeStyle = col2;
-          cx.lineWidth = 1.25;
+        cx.translate(24, 24);
+        if (softMode) cx.globalAlpha = 0.65;
+        cx.strokeStyle = tintColor;
+        cx.lineCap = 'round';
+        cx.lineWidth = 2;
+        for (let i = 0; i < 6; i++) {
+          cx.save();
+          cx.rotate((Math.PI / 3) * i);
           cx.beginPath();
-          cx.moveTo(25, 39);
-          cx.lineTo(26, 46);
+          cx.moveTo(0, 0);
+          cx.lineTo(0, -16);
+          cx.moveTo(0, -9);
+          cx.lineTo(-4.5, -13);
+          cx.moveTo(0, -9);
+          cx.lineTo(4.5, -13);
           cx.stroke();
+          cx.restore();
         }
+        cx.fillStyle = '#ffffff';
+        cx.beginPath();
+        cx.arc(0, 0, 2.2, 0, Math.PI * 2);
+        cx.fill();
         return c;
       }
 
+      autumnSpritesSeason = 'winter';
       autumnSpritesCache = [
-        createMapleCanvas('#f59e0b', '#d97706', false), // Янтарный клен
-        createMapleCanvas('#ea580c', '#c2410c', false), // Огненный клен
-        createMapleCanvas('#f97316', '#b45309', true),  // Мягкий клен глубины
-        createBirchCanvas('#fbbf24', '#f59e0b', false), // Золотая береза
-        createBirchCanvas('#ea580c', '#9a3412', false), // Осенний лист
-        createBirchCanvas('#f59e0b', '#d97706', true)   // Мягкий лист заднего плана
+        createSnowOrbCanvas(false),
+        createSnowOrbCanvas(true),
+        createSnowOrbCanvas(true),
+        createSnowCrystalCanvas('rgba(255, 255, 255, 0.88)', false),
+        createSnowCrystalCanvas('rgba(186, 230, 253, 0.82)', true),
       ];
       return autumnSpritesCache;
     }
@@ -10237,7 +10054,7 @@
     function resumeAutumnLeavesIfNeeded() {
       if (
         !autumnLeavesRunning &&
-        localStorage.getItem('hw_enable_leaves') === 'true' &&
+        localStorage.getItem('hw_enable_ambient_bg') === 'true' &&
         !document.hidden &&
         !hasCoveringOverlayForLeaves() &&
         autumnRenderFn
@@ -10254,8 +10071,10 @@
       const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true }) || canvas.getContext('2d', { alpha: true });
       if (!ctx) return;
 
+      // Сбрасываем старый ключ hw_enable_leaves, чтобы фон гарантированно начинал с OFF
+      try { localStorage.removeItem('hw_enable_leaves'); } catch (e) {}
       const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const userEnabled = localStorage.getItem('hw_enable_leaves') === 'true';
+      const userEnabled = localStorage.getItem('hw_enable_ambient_bg') === 'true';
 
       const toggleInput = document.getElementById('leaves-toggle');
       if (toggleInput) {
@@ -10299,35 +10118,37 @@
       autumnResizeFn = resize;
       resize();
 
-      const sprites = getAutumnLeafSprites();
+      const season = getCurrentAmbientSeason();
+      const isSnow = true;
+      const sprites = getAutumnLeafSprites(season);
       const cores = navigator.hardwareConcurrency || 4;
       const saveData = Boolean(navigator.connection?.saveData);
       const isCompact = width < 640;
-      const LEAF_COUNT = saveData ? 7 : (cores <= 4 ? (isCompact ? 9 : 11) : (isCompact ? 11 : 15));
+      const baseCount = saveData ? 12 : (cores <= 4 ? (isCompact ? 16 : 22) : (isCompact ? 20 : 28));
       const minFrameMs = saveData ? 32 : (cores <= 4 ? 22 : 18);
-      const leaves = [];
+      const particles = [];
 
-      function spawnLeaf(l, initial) {
-        l.baseX = Math.random() * width;
-        l.y = initial ? Math.random() * height : -32 - Math.random() * 20;
-        l.size = 15 + Math.random() * 14;
-        l.halfSize = l.size * 0.5;
-        l.speedY = 0.52 + Math.random() * 0.65;
-        l.swayAmp = 18 + Math.random() * 28;
-        l.swaySpeed = 0.014 + Math.random() * 0.016;
-        l.swayPhase = Math.random() * 6.283185;
-        l.rot = Math.random() * 6.283185;
-        l.rotSpeed = (Math.random() - 0.5) * 0.02;
-        l.rotY = Math.random() * 6.283185;
-        l.rotYSpeed = 0.018 + Math.random() * 0.022;
-        l.opacity = 0.28 + Math.random() * 0.34;
-        l.spriteIdx = Math.floor(Math.random() * sprites.length);
+      function spawnParticle(p, initial) {
+        p.baseX = Math.random() * width;
+        p.y = initial ? Math.random() * height : -28 - Math.random() * 20;
+        p.size = 10 + Math.random() * 14;
+        p.halfSize = p.size * 0.5;
+        p.speedY = 0.36 + Math.random() * 0.52;
+        p.swayAmp = 10 + Math.random() * 18;
+        p.swaySpeed = 0.010 + Math.random() * 0.012;
+        p.swayPhase = Math.random() * 6.283185;
+        p.rot = Math.random() * 6.283185;
+        p.rotSpeed = (Math.random() - 0.5) * 0.01;
+        p.rotY = Math.random() * 6.283185;
+        p.rotYSpeed = 0.018 + Math.random() * 0.022;
+        p.opacity = 0.24 + Math.random() * 0.38;
+        p.spriteIdx = Math.floor(Math.random() * sprites.length);
       }
 
-      for (let i = 0; i < LEAF_COUNT; i++) {
-        const l = {};
-        spawnLeaf(l, true);
-        leaves.push(l);
+      for (let i = 0; i < baseCount; i++) {
+        const p = {};
+        spawnParticle(p, true);
+        particles.push(p);
       }
 
       function render(now) {
@@ -10354,22 +10175,22 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, bufW, bufH);
 
-        for (let i = 0; i < leaves.length; i++) {
-          const l = leaves[i];
-          l.y += l.speedY * delta;
-          l.swayPhase += l.swaySpeed * delta;
-          l.rot += l.rotSpeed * delta;
-          l.rotY += l.rotYSpeed * delta;
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          p.y += p.speedY * delta;
+          p.swayPhase += p.swaySpeed * delta;
+          p.rot += p.rotSpeed * delta;
+          p.rotY += p.rotYSpeed * delta;
 
-          const currentX = l.baseX + Math.sin(l.swayPhase) * l.swayAmp;
-          if (l.y > height + 36 || currentX < -44 || currentX > width + 44) {
-            spawnLeaf(l, false);
+          const currentX = p.baseX + Math.sin(p.swayPhase) * p.swayAmp;
+          if (p.y > height + 36 || currentX < -44 || currentX > width + 44) {
+            spawnParticle(p, false);
             continue;
           }
 
-          const cosR = Math.cos(l.rot);
-          const sinR = Math.sin(l.rot);
-          const flipX = Math.cos(l.rotY);
+          const cosR = Math.cos(p.rot);
+          const sinR = Math.sin(p.rot);
+          const flipX = isSnow ? 1 : Math.cos(p.rotY);
 
           ctx.setTransform(
             cosR * flipX * dpr,
@@ -10377,10 +10198,10 @@
             -sinR * dpr,
             cosR * dpr,
             currentX * dpr,
-            l.y * dpr
+            p.y * dpr
           );
-          ctx.globalAlpha = l.opacity;
-          ctx.drawImage(sprites[l.spriteIdx], -l.halfSize, -l.halfSize, l.size, l.size);
+          ctx.globalAlpha = isSnow ? (p.opacity * (0.82 + 0.18 * Math.sin(p.rotY))) : p.opacity;
+          ctx.drawImage(sprites[p.spriteIdx], -p.halfSize, -p.halfSize, p.size, p.size);
         }
         ctx.globalAlpha = 1;
       }
@@ -10425,12 +10246,12 @@
 
       const enabled = toggle.checked;
       if (enabled) {
-        localStorage.setItem('hw_enable_leaves', 'true');
+        localStorage.setItem('hw_enable_ambient_bg', 'true');
         if (!autumnLeavesRunning) {
           initAutumnLeavesEngine();
         }
       } else {
-        localStorage.removeItem('hw_enable_leaves');
+        localStorage.removeItem('hw_enable_ambient_bg');
         stopAutumnLeavesLoop();
         const cx = canvas.getContext('2d');
         if (cx) {
@@ -10477,57 +10298,16 @@
 
     function isIosSafariBrowser() {
       const ua = navigator.userAgent || '';
-      return /iphone|ipad|ipod/i.test(ua) && !window.MSStream && !(tg && tg.initData);
+      return /iphone|ipad|ipod/i.test(ua) && !window.MSStream && !isInTelegramMiniApp();
     }
 
     function updatePwaInstallUI() {
       const headerBtn = document.getElementById('pwa-install-header-btn');
-      const card = document.getElementById('pwa-install-card');
-      const cardTitle = document.getElementById('pwa-install-card-title');
-      const cardDesc = document.getElementById('pwa-install-card-desc');
-      const cardBtn = document.getElementById('pwa-install-card-btn');
-      const cardBadge = document.getElementById('pwa-install-card-badge');
-      const inTelegram = Boolean(tg && tg.initData);
-
-      if (card) card.classList.remove('hidden');
-
-      if (isPwaInstalled()) {
-        if (headerBtn) headerBtn.classList.add('hidden');
-        if (cardTitle) cardTitle.innerText = 'PWA установлено';
-        if (cardDesc) cardDesc.innerText = isPwaStandalone()
-          ? 'Работает как приложение · Авто-обновление включено'
-          : 'Приложение установлено и обновляется автоматически';
-        if (cardBtn) cardBtn.classList.add('hidden');
-        if (cardBadge) cardBadge.classList.remove('hidden');
-        return;
-      }
-
-      if (cardBadge) cardBadge.classList.add('hidden');
-      if (cardBtn) cardBtn.classList.remove('hidden');
-
-      if (inTelegram) {
-        if (headerBtn) headerBtn.classList.add('hidden');
-        if (cardTitle) cardTitle.innerText = 'Установить на экран';
-        if (cardDesc) cardDesc.innerText = 'Откройте сайт в Chrome или Safari для установки PWA';
-        if (cardBtn) cardBtn.innerText = 'В браузер';
-        return;
-      }
-
-      // В обычном браузере кнопка «Установить» видна в шапке и в Профиле до установки
-      if (headerBtn) headerBtn.classList.remove('hidden');
-
-      if (deferredPwaPrompt) {
-        if (cardTitle) cardTitle.innerText = 'Установить приложение';
-        if (cardDesc) cardDesc.innerText = 'Отдельная иконка на экране и работа без интернета';
-        if (cardBtn) cardBtn.innerText = 'Установить';
-      } else if (isIosSafariBrowser()) {
-        if (cardTitle) cardTitle.innerText = 'На экран «Домой»';
-        if (cardDesc) cardDesc.innerText = 'Нажмите «Поделиться» (↑) → «На экран Домой»';
-        if (cardBtn) cardBtn.innerText = 'Инструкция';
+      if (!headerBtn) return;
+      if (isInTelegramMiniApp() || isPwaInstalled()) {
+        headerBtn.classList.add('hidden');
       } else {
-        if (cardTitle) cardTitle.innerText = 'Установить приложение';
-        if (cardDesc) cardDesc.innerText = 'Через меню браузера (⋮) → «Установить приложение»';
-        if (cardBtn) cardBtn.innerText = 'Как установить';
+        headerBtn.classList.remove('hidden');
       }
     }
 
@@ -10552,8 +10332,7 @@
 
     async function triggerPwaInstall() {
       soundFx?.playTap();
-      const inTelegram = Boolean(tg && tg.initData);
-      if (inTelegram) {
+      if (isInTelegramMiniApp()) {
         openPwaInExternalBrowser();
         return;
       }
@@ -10635,7 +10414,12 @@
         const params = new URLSearchParams(window.location.search);
         const action = params.get('action');
         const openInstall = params.get('open_install');
-        if (action === 'add' && typeof openAddModal === 'function') {
+        const chatParam = params.get('chat') || (action === 'chat' ? params.get('task_id') : '');
+        const chatTid = parseInt(chatParam || '0', 10);
+        if (Number.isFinite(chatTid) && chatTid > 0) {
+          pendingDeepLinkChatTaskId = chatTid;
+          setTimeout(() => _consumePendingDeepLinkChat(), 220);
+        } else if (action === 'add' && typeof openAddModal === 'function') {
           setTimeout(() => openAddModal(), 180);
         } else if (action === 'schedule' && typeof openScheduleModal === 'function') {
           setTimeout(() => openScheduleModal(), 180);
@@ -10644,9 +10428,11 @@
             openNotifModal('profile');
           }, 180);
         }
-        if (action || openInstall || params.has('source') || params.has('tg_uid') || params.has('user_id') || params.has('tg_name') || params.has('tg_nick')) {
+        if (action || openInstall || chatParam || params.has('task_id') || params.has('source') || params.has('tg_uid') || params.has('user_id') || params.has('tg_name') || params.has('tg_nick')) {
           params.delete('action');
           params.delete('open_install');
+          params.delete('chat');
+          params.delete('task_id');
           params.delete('tg_uid');
           params.delete('user_id');
           params.delete('tg_name');
@@ -10750,7 +10536,7 @@
       } catch (e) {}
     }
 
-    const CLIENT_APP_VERSION = 'v1.0.22';
+    const CLIENT_APP_VERSION = 'v1.0.27';
 
     function registerPwaServiceWorker() {
       if (!('serviceWorker' in navigator)) {
@@ -10885,7 +10671,7 @@
         } else if (userRole === 'moderator') {
           classBadge.textContent = `${cls} · Староста`;
         } else {
-          classBadge.textContent = (cls === '10-А') ? '10-А инж' : cls;
+          classBadge.textContent = cls;
         }
       }
     }
@@ -10906,7 +10692,7 @@
         triggerHaptic('light');
         showToast(
           enabled
-            ? 'Включена версия ученика · Вернуться: Настройки → Профиль'
+            ? 'Включена версия ученика · Вернуться: Профиль'
             : 'Возвращён режим администратора',
           'info'
         );
@@ -10920,7 +10706,7 @@
 
     function getClientPlatform() {
       if (typeof isPwaStandalone === 'function' && isPwaStandalone()) return 'PWA';
-      if (window.Telegram?.WebApp?.initData) return 'TG_APP';
+      if (typeof isInTelegramMiniApp === 'function' ? isInTelegramMiniApp() : Boolean(window.Telegram?.WebApp?.initData)) return 'TG_APP';
       return 'Web';
     }
 
