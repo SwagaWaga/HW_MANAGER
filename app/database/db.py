@@ -2,6 +2,7 @@ import json
 import sqlite3
 import logging
 import time
+import threading
 from typing import Optional, List, Dict, Any, Tuple
 
 try:
@@ -163,7 +164,7 @@ def init_db():
         chat_id INTEGER PRIMARY KEY,
         title TEXT,
         chat_type TEXT,
-        class_name TEXT DEFAULT '10-А',
+        class_name TEXT,
         is_active INTEGER DEFAULT 1,
         remind_time TEXT DEFAULT '18:00',
         added_by INTEGER,
@@ -172,7 +173,7 @@ def init_db():
     )
     """)
     for col, col_def in (
-        ("class_name", "TEXT DEFAULT '10-А'"),
+        ("class_name", "TEXT"),
         ("is_active", "INTEGER DEFAULT 1"),
         ("remind_time", "TEXT DEFAULT '18:00'"),
         ("added_by", "INTEGER")
@@ -200,12 +201,17 @@ def init_db():
         platform TEXT DEFAULT 'Web',
         visits INTEGER DEFAULT 0,
         clicks INTEGER DEFAULT 0,
+        bot_calls INTEGER DEFAULT 0,
         last_seen REAL DEFAULT 0,
         first_seen REAL DEFAULT 0,
         last_action TEXT DEFAULT '',
         status TEXT DEFAULT 'offline'
     )
     """)
+    try:
+        cursor.execute("ALTER TABLE analytics_users ADD COLUMN bot_calls INTEGER DEFAULT 0")
+    except Exception:
+        pass
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS analytics_actions (
@@ -1173,9 +1179,17 @@ def cleanup_old_tasks(days: int = 30) -> int:
 # ГРУППОВЫЕ ЧАТЫ (GROUP CHATS) И ПОИСК ЗАДАНИЙ ДЛЯ КЛАССА
 # ─────────────────────────────────────────────────────────────
 
-def upsert_group_chat(chat_id: int, title: str = "", chat_type: str = "group", added_by: Optional[int] = None, is_active: int = 1, remind_time: str = "18:00", class_name: str = "10-А") -> bool:
+def _normalize_optional_group_class(class_name: Optional[str]) -> Optional[str]:
+    """Нормализует класс группы, сохраняя None для ещё не привязанных чатов."""
+    if class_name is None or not str(class_name).strip():
+        return None
+    norm = normalize_class_name(class_name, default="")
+    return norm or None
+
+
+def upsert_group_chat(chat_id: int, title: str = "", chat_type: str = "group", added_by: Optional[int] = None, is_active: int = 1, remind_time: str = "18:00", class_name: Optional[str] = None) -> bool:
     """Сохраняет или обновляет информацию о групповом чате класса."""
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+    norm_cls = _normalize_optional_group_class(class_name)
     if is_using_supabase():
         res = supabase_db.upsert_group_chat(chat_id, title, chat_type, added_by, is_active, remind_time, norm_cls)
         if res:
@@ -1219,14 +1233,14 @@ def get_group_chat(chat_id: int) -> Optional[Dict[str, Any]]:
         if not row:
             return None
         d = dict(row)
-        d["class_name"] = normalize_class_name(d.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        d["class_name"] = _normalize_optional_group_class(d.get("class_name"))
         return d
     except Exception as e:
         logger.error(f"Error in get_group_chat: {e}")
         return None
 
 def get_active_group_chats() -> List[Dict[str, Any]]:
-    """Возвращает список всех активных групповых чатов для отправки напоминаний."""
+    """Возвращает список всех активных привязанных групповых чатов для отправки напоминаний."""
     if is_using_supabase():
         res = supabase_db.get_active_group_chats()
         if res:
@@ -1236,10 +1250,18 @@ def get_active_group_chats() -> List[Dict[str, Any]]:
         conn = sqlite3.connect(DB_NAME, timeout=15.0)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM group_chats WHERE is_active = 1")
+        cursor.execute("SELECT * FROM group_chats WHERE is_active = 1 AND class_name IS NOT NULL AND TRIM(class_name) != ''")
         rows = cursor.fetchall()
         conn.close()
-        return [dict(r) for r in rows]
+        out = []
+        for r in rows:
+            d = dict(r)
+            norm_cls = _normalize_optional_group_class(d.get("class_name"))
+            if not norm_cls:
+                continue
+            d["class_name"] = norm_cls
+            out.append(d)
+        return out
     except Exception as e:
         logger.error(f"Error in get_active_group_chats: {e}")
         return []
@@ -1604,6 +1626,7 @@ def _merge_analytics_maps(
             continue
         cur["visits"] = max(int(cur.get("visits") or 0), int(u.get("visits") or 0))
         cur["clicks"] = max(int(cur.get("clicks") or 0), int(u.get("clicks") or 0))
+        cur["bot_calls"] = max(int(cur.get("bot_calls") or 0), int(u.get("bot_calls") or 0))
         if float(u.get("last_seen") or 0.0) >= float(cur.get("last_seen") or 0.0):
             cur["last_seen"] = float(u.get("last_seen") or 0.0)
             if u.get("last_action"):
@@ -1650,7 +1673,7 @@ def load_analytics_snapshot(event_limit: int = 1500) -> Tuple[Dict[int, Dict[str
         conn = sqlite3.connect(DB_NAME, timeout=10.0)
         conn.row_factory = sqlite3.Row
         cur = conn.cursor()
-        cur.execute("SELECT user_id, name, nick, platform, visits, clicks, last_seen, first_seen, last_action, status FROM analytics_users")
+        cur.execute("SELECT user_id, name, nick, platform, visits, clicks, COALESCE(bot_calls, 0) as bot_calls, last_seen, first_seen, last_action, status FROM analytics_users")
         for r in cur.fetchall():
             uid = int(r["user_id"])
             users_map[uid] = {
@@ -1660,6 +1683,7 @@ def load_analytics_snapshot(event_limit: int = 1500) -> Tuple[Dict[int, Dict[str
                 "platform": r["platform"] or "Web",
                 "visits": int(r["visits"] or 0),
                 "clicks": int(r["clicks"] or 0),
+                "bot_calls": int(r["bot_calls"] or 0),
                 "last_seen": float(r["last_seen"] or 0.0),
                 "first_seen": float(r["first_seen"] or 0.0),
                 "last_action": r["last_action"] or "",
@@ -1753,14 +1777,15 @@ def save_analytics_snapshot(
         if users_items:
             cur.executemany(
                 """
-                INSERT INTO analytics_users (user_id, name, nick, platform, visits, clicks, last_seen, first_seen, last_action, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO analytics_users (user_id, name, nick, platform, visits, clicks, bot_calls, last_seen, first_seen, last_action, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(user_id) DO UPDATE SET
                     name = CASE WHEN excluded.name != '' THEN excluded.name ELSE analytics_users.name END,
                     nick = CASE WHEN excluded.nick != '' THEN excluded.nick ELSE analytics_users.nick END,
                     platform = COALESCE(NULLIF(excluded.platform, ''), analytics_users.platform),
                     visits = MAX(analytics_users.visits, excluded.visits),
                     clicks = MAX(analytics_users.clicks, excluded.clicks),
+                    bot_calls = MAX(COALESCE(analytics_users.bot_calls, 0), excluded.bot_calls),
                     last_seen = MAX(analytics_users.last_seen, excluded.last_seen),
                     first_seen = CASE
                         WHEN analytics_users.first_seen <= 0 THEN excluded.first_seen
@@ -1778,6 +1803,7 @@ def save_analytics_snapshot(
                         str(u.get("platform") or "Web")[:24],
                         int(u.get("visits") or 0),
                         int(u.get("clicks") or 0),
+                        int(u.get("bot_calls") or 0),
                         float(u.get("last_seen") or 0.0),
                         float(u.get("first_seen") or 0.0),
                         str(u.get("last_action") or "")[:140],
@@ -1841,8 +1867,14 @@ def save_analytics_snapshot(
             logger.warning(f"Supabase analytics save note: {e}")
 
 
+_DB_ANALYTICS_DEDUP: Dict[Tuple[Any, ...], float] = {}
+_DB_ANALYTICS_DEDUP_LOCK = threading.Lock()
+
+
 def clear_analytics_snapshot() -> None:
     """Полностью очищает локальную аналитику и данные аналитики в Supabase для нового периода сбора."""
+    with _DB_ANALYTICS_DEDUP_LOCK:
+        _DB_ANALYTICS_DEDUP.clear()
     try:
         conn = sqlite3.connect(DB_NAME, timeout=10.0)
         cur = conn.cursor()
@@ -1865,13 +1897,40 @@ def clear_analytics_snapshot() -> None:
 
 
 def record_analytics_events_batch(events: List[Dict[str, Any]]) -> None:
-    """Записывает пачку событий аналитики в SQLite и Supabase (для standalone-вызовов бота)."""
+    """Записывает пачку событий аналитики в SQLite и Supabase с защитой от дублей (3 сек)."""
     if not events:
         return
-    clean_events = [
-        ev for ev in events
-        if isinstance(ev, dict) and int(ev.get("user_id") or 0) > 0 and not is_excluded_analytics_identity(user_id=ev.get("user_id"))
-    ]
+    clean_events: List[Dict[str, Any]] = []
+    with _DB_ANALYTICS_DEDUP_LOCK:
+        for ev in events:
+            if not isinstance(ev, dict):
+                continue
+            uid = int(ev.get("user_id") or 0)
+            if uid <= 0 or is_excluded_analytics_identity(user_id=uid):
+                continue
+            ev_ts = float(ev.get("ts") or time.time())
+            ev_type = str(ev.get("type") or "click").strip().lower()[:24]
+            ev_key = str(ev.get("key") or ev.get("action_key") or ev_type).strip().lower()[:100]
+            ev_lbl = str(ev.get("label") or ev_key).strip().lower()[:140]
+            plat = str(ev.get("platform") or "Web").strip()
+            if ev_type == "heartbeat":
+                continue
+            if ev_type in ("visit", "app_opened"):
+                dkey: Tuple[Any, ...] = (uid, "visit_any")
+            elif plat.upper() == "TG_BOT" or ev_type in ("bot_command", "bot_callback"):
+                dkey = (uid, "bot", ev_key or ev_lbl)
+            else:
+                dkey = (uid, ev_type, ev_key or ev_lbl)
+            prev_ts = _DB_ANALYTICS_DEDUP.get(dkey)
+            if prev_ts is not None and 0.0 <= (ev_ts - prev_ts) <= 3.0:
+                continue
+            if len(_DB_ANALYTICS_DEDUP) > 4000:
+                cutoff = ev_ts - 60.0
+                stale = [k for k, t_val in _DB_ANALYTICS_DEDUP.items() if t_val < cutoff][:1000]
+                for k in stale:
+                    _DB_ANALYTICS_DEDUP.pop(k, None)
+            _DB_ANALYTICS_DEDUP[dkey] = ev_ts
+            clean_events.append(ev)
     if not clean_events:
         return
     try:

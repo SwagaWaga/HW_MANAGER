@@ -490,6 +490,8 @@ async def sync_bot_profile():
         return
     from aiogram.types import MenuButtonWebApp, WebAppInfo, BotCommand
 
+    await _ensure_bot_username()
+
     # 1. Global Menu Button
     try:
         await bot.set_chat_menu_button(
@@ -541,11 +543,9 @@ async def sync_bot_profile():
             BotCommand(command="help", description="ℹ️ Справка по всем командам"),
         ]
         group_commands = [
-            BotCommand(command="dz", description="📚 Д/З на завтра (или /dz предмет)"),
-            BotCommand(command="today", description="📅 Д/З на сегодня (или /today предмет)"),
+            BotCommand(command="dz", description="📚 Д/З на завтра (/dz сегодня, /dz предмет)"),
             BotCommand(command="week", description="🗓️ Задания на всю неделю"),
-            BotCommand(command="top", description="🏆 Таблица лидеров класса"),
-            BotCommand(command="remind", description="⏰ Напоминания группы (on/off/18:00)"),
+            BotCommand(command="remind", description="⏰ Напоминания группы (/remind HH:MM | off)"),
             BotCommand(command="help", description="ℹ️ Команды бота в группе"),
         ]
         for scope_obj, cmds in (
@@ -654,22 +654,56 @@ def get_subject_icon(subject: str) -> str:
             return icon
     return "📝"
 
-def get_portal_keyboard(button_text: str = "🚀 Открыть ДЗ Портал", chat_or_type: Any = None) -> InlineKeyboardMarkup:
+_CACHED_BOT_USERNAME: Optional[str] = None
+
+
+def _is_group_chat(chat_or_type: Any) -> bool:
+    if isinstance(chat_or_type, str):
+        return chat_or_type in ("group", "supergroup", "channel")
+    if hasattr(chat_or_type, "type"):
+        return chat_or_type.type in ("group", "supergroup", "channel")
+    if hasattr(chat_or_type, "chat") and hasattr(chat_or_type.chat, "type"):
+        return chat_or_type.chat.type in ("group", "supergroup", "channel")
+    return False
+
+
+def _get_bot_username_sync() -> str:
+    if _CACHED_BOT_USERNAME:
+        return _CACHED_BOT_USERNAME
+    env_u = (os.getenv("BOT_USERNAME") or "").strip().lstrip("@")
+    return env_u or "my_hw_manager_bot"
+
+
+async def _ensure_bot_username() -> str:
+    global _CACHED_BOT_USERNAME
+    if _CACHED_BOT_USERNAME:
+        return _CACHED_BOT_USERNAME
+    if bot is not None:
+        try:
+            me = await bot.get_me()
+            uname = (getattr(me, "username", None) or "").strip().lstrip("@")
+            if uname:
+                _CACHED_BOT_USERNAME = uname
+                return uname
+        except Exception:
+            pass
+    return _get_bot_username_sync()
+
+
+def get_portal_keyboard(
+    button_text: str = "🚀 Открыть ДЗ Портал",
+    chat_or_type: Any = None,
+    bot_username: Optional[str] = None,
+) -> InlineKeyboardMarkup:
     """
     Возвращает клавиатуру для открытия ДЗ Портала.
     В личных чатах используется WebAppInfo (открытие Mini App прямо внутри Telegram).
     В групповых чатах Telegram ЗАПРЕЩАЕТ WebAppInfo кнопки (ошибка BUTTON_TYPE_INVALID),
-    поэтому для групп создаётся безопасная ссылка на запуск приложения через бота.
+    поэтому для групп создаётся безопасная deep-link ссылка https://t.me/<bot>?start=portal.
     """
-    is_group = False
-    if isinstance(chat_or_type, str):
-        is_group = chat_or_type in ("group", "supergroup", "channel")
-    elif hasattr(chat_or_type, "type"):
-        is_group = chat_or_type.type in ("group", "supergroup", "channel")
-    elif hasattr(chat_or_type, "chat") and hasattr(chat_or_type.chat, "type"):
-        is_group = chat_or_type.chat.type in ("group", "supergroup", "channel")
+    is_group = _is_group_chat(chat_or_type)
 
-    bot_user = "my_hw_manager_bot"
+    bot_user = (bot_username or _get_bot_username_sync()).strip().lstrip("@")
     if is_group:
         return InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text=button_text, url=f"https://t.me/{bot_user}?start=portal")
@@ -698,7 +732,7 @@ def sanitize_markup_for_chat(reply_markup: Optional[InlineKeyboardMarkup], chat_
     if not is_group:
         return reply_markup
 
-    bot_user = "my_hw_manager_bot"
+    bot_user = _get_bot_username_sync()
     new_keyboard = []
     has_changes = False
     for row in reply_markup.inline_keyboard:
@@ -730,8 +764,12 @@ async def safe_reply(
     и в случае любых ограничений Telegram отправляет сообщение без ошибок.
     Никогда не роняет вызывающий хэндлер необработанным исключением.
     """
+    if _is_group_chat(message):
+        uname = await _ensure_bot_username()
+    else:
+        uname = _get_bot_username_sync()
     if reply_markup is None:
-        reply_markup = get_portal_keyboard(chat_or_type=message)
+        reply_markup = get_portal_keyboard(chat_or_type=message, bot_username=uname)
     else:
         reply_markup = sanitize_markup_for_chat(reply_markup, message)
     try:
@@ -740,13 +778,13 @@ async def safe_reply(
         logger.warning(f"Failed to reply with markup in chat {message.chat.id}: {e}")
         try:
             fallback_kb = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="🎒 Открыть ДЗ Портал", url="https://t.me/my_hw_manager_bot?start=portal")
+                InlineKeyboardButton(text="Открыть в портале", url=f"https://t.me/{uname}?start=portal")
             ]])
             return await message.answer(text, parse_mode=parse_mode, reply_markup=fallback_kb)
-        except Exception as e2:
+        except Exception:
             try:
                 return await message.answer(text, parse_mode=parse_mode)
-            except Exception as e3:
+            except Exception:
                 # Фолбэк на случай ошибки парсинга HTML-тегов Telegram
                 try:
                     plain = re.sub(r'<[^>]+>', '', text)
@@ -754,6 +792,19 @@ async def safe_reply(
                 except Exception as e4:
                     logger.error(f"safe_reply completely failed in chat {message.chat.id}: {e4}")
                     return None
+
+async def _reject_if_group_command(message: Message, hint: Optional[str] = None) -> bool:
+    """Блокирует личные и модифицирующие команды в групповых чатах."""
+    if not _is_group_chat(message):
+        return False
+    uname = await _ensure_bot_username()
+    kb = get_portal_keyboard("Открыть в портале", chat_or_type=message, bot_username=uname)
+    text = hint or (
+        "⛔ <b>Эта команда доступна только в личных сообщениях бота или в Mini App.</b>\n"
+        "В группе работают: <code>/dz</code>, <code>/week</code>, <code>/remind</code>, <code>/help</code>."
+    )
+    await safe_reply(message, text, reply_markup=kb)
+    return True
 
 async def safe_send_photo(
     message: Message,
@@ -1218,6 +1269,80 @@ async def send_single_task_card(
         except Exception as doc_err:
             logger.warning(f"Error sending document {f_item.get('filename')} for task #{task.get('id')}: {doc_err}")
 
+def _format_group_material_tag(task: Dict[str, Any]) -> str:
+    """Компактная пометка о прикреплённых материалах для групповой сводки."""
+    mats = task.get("materials") or []
+    if not mats:
+        return ""
+    has_media_or_file = any(not is_link_material(m) for m in mats)
+    if has_media_or_file:
+        return " <i>(📎 фото/файл)</i>"
+    return " <i>(🔗 ссылка)</i>"
+
+
+def _build_group_tasks_digest_text(
+    title_html: str,
+    tasks: List[Dict[str, Any]],
+    include_date: bool = False,
+) -> str:
+    """Собирает одно компактное текстовое сообщение со списком заданий для группового чата."""
+    now_local = datetime.now(TARGET_TZ)
+    today = now_local.date()
+    tomorrow = today + timedelta(days=1)
+    today_str = today.isoformat()
+    tomorrow_str = tomorrow.isoformat()
+
+    lines = [title_html, ""]
+    for idx, task in enumerate(tasks, start=1):
+        subj = html.escape(str(task.get("subject") or "Предмет").strip())
+        icon = get_subject_icon(subj)
+        desc = html.escape(str(task.get("description") or "").strip() or "Без описания")
+        if len(desc) > 280:
+            desc = desc[:277].rstrip() + "..."
+        date_tag = ""
+        if include_date:
+            due_date = str(task.get("due_date") or "").strip()
+            if due_date == today_str:
+                date_tag = " [сегодня]"
+            elif due_date == tomorrow_str:
+                date_tag = " [завтра]"
+            elif due_date:
+                try:
+                    d_obj = datetime.strptime(due_date, "%Y-%m-%d").date()
+                    date_tag = f" [{d_obj.day} {RU_MONTHS[d_obj.month]}]"
+                except Exception:
+                    date_tag = f" [{html.escape(due_date)}]"
+        mat_tag = _format_group_material_tag(task)
+        entry = f"{idx}. {icon} <b>{subj}</b>{date_tag}: {desc}{mat_tag}"
+        if sum(len(x) + 1 for x in lines) + len(entry) > 3700:
+            rem = len(tasks) - idx + 1
+            lines.append(f"\n<i>…и ещё {rem} {format_plural_ru(rem, 'задание', 'задания', 'заданий')} в портале</i>")
+            break
+        lines.append(entry)
+    return "\n".join(lines)
+
+
+async def _send_group_tasks_summary(
+    message: Message,
+    title_html: str,
+    tasks: List[Dict[str, Any]],
+    include_date: bool = False,
+    empty_html: Optional[str] = None,
+) -> None:
+    """Отправляет в группу одну компактную текстовую сводку и кнопку deep-link «Открыть в портале»."""
+    uname = await _ensure_bot_username()
+    kb = get_portal_keyboard("Открыть в портале", chat_or_type=message, bot_username=uname)
+    if not tasks:
+        await safe_reply(
+            message,
+            empty_html or f"{title_html}\n\n✨ Заданий пока нет!",
+            reply_markup=kb,
+        )
+        return
+    digest_text = _build_group_tasks_digest_text(title_html, tasks, include_date=include_date)
+    await safe_reply(message, digest_text, reply_markup=kb)
+
+
 async def send_subject_homework(
     message: Message,
     subject_query: str,
@@ -1225,10 +1350,11 @@ async def send_subject_homework(
     class_name: str = DEFAULT_CLASS_NAME,
 ):
     """
-    Находит и отправляет ВСЕ домашние задания по предмету (или семье предметов)
-    каждое ОТДЕЛЬНО с фотографиями страниц строго в рамках class_name.
+    Находит и отправляет домашние задания по предмету (или семье предметов) строго в рамках class_name.
+    В личном чате — отдельные карточки с фото; в группе — одна компактная текстовая сводка.
     """
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+    norm_cls = normalize_class_name(class_name, default="") or DEFAULT_CLASS_NAME
+    is_group = _is_group_chat(message)
     now_local = datetime.now(TARGET_TZ)
     today = now_local.date()
     today_str = today.isoformat()
@@ -1258,16 +1384,24 @@ async def send_subject_homework(
 
     if not tasks:
         icon = get_subject_icon(matched_subject)
-        d_label = "на завтра" if target_date_str == tomorrow_str else f"на {target_date_str}"
+        d_label = "на завтра" if target_date_str == tomorrow_str else ("на сегодня" if target_date_str == today_str else f"на {target_date_str}")
         not_found_text = (
             f"{icon} <b>По предмету «{html.escape(matched_subject)}» заданий {d_label} нет!</b>\n\n"
             f"В базе данных пока не найдено актуального Д/З. Возможно, его ещё не записали или уроков нет."
         )
-        btn = get_portal_keyboard("🎒 Проверить в ДЗ Портале", chat_or_type=message)
+        uname = await _ensure_bot_username()
+        btn_label = "Открыть в портале" if is_group else "🎒 Проверить в ДЗ Портале"
+        btn = get_portal_keyboard(btn_label, chat_or_type=message, bot_username=uname)
         await safe_reply(message, not_found_text, reply_markup=btn)
         return
 
-    # Если найдено несколько заданий (например, Алгебра и Математика) — краткий заголовок
+    if is_group:
+        icon = get_subject_icon(matched_subject)
+        title_html = f"{icon} <b>Д/З по предмету «{html.escape(matched_subject)}» ({html.escape(norm_cls)}):</b>"
+        await _send_group_tasks_summary(message, title_html, tasks, include_date=True)
+        return
+
+    # В личке отправляем КАЖДОЕ задание отдельно со всеми фотографиями!
     if len(tasks) > 1:
         subjects_found = list(dict.fromkeys([str(t.get('subject')).strip() for t in tasks if t.get('subject')]))
         subjs_label = " / ".join(subjects_found)
@@ -1277,7 +1411,6 @@ async def send_subject_homework(
             f"<i>Отправляю каждое задание отдельно с фотографиями страниц 👇</i>"
         )
 
-    # Отправляем КАЖДОЕ задание отдельно со всеми фотографиями!
     for idx, task in enumerate(tasks, start=1):
         due_date = str(task.get("due_date", ""))
         if due_date == today_str:
@@ -1305,9 +1438,10 @@ async def send_subject_homework(
         await asyncio.sleep(0.3)
 
 async def send_group_daily_reminder(group: Dict[str, Any]):
-    """Отправляет вечернее напоминание с Д/З на завтра в групповой чат."""
+    """Отправляет вечернее напоминание с Д/З на завтра в привязанный групповой чат."""
     chat_id = group.get("chat_id")
-    if not chat_id or not bot:
+    class_name = normalize_class_name(group.get("class_name"), default="")
+    if not chat_id or not bot or not class_name:
         return
 
     now_local = datetime.now(TARGET_TZ)
@@ -1316,7 +1450,6 @@ async def send_group_daily_reminder(group: Dict[str, Any]):
     tomorrow_nom = RU_WEEKDAYS_NOMINATIVE.get(tomorrow.weekday(), "Завтра")
     tomorrow_label = f"{tomorrow.day} {RU_MONTHS[tomorrow.month]}"
     tomorrow_prep = RU_WEEKDAYS.get(tomorrow.weekday(), "завтра")
-    class_name = group.get("class_name", "10-А")
 
     tasks = get_class_tasks_for_date(tomorrow_str, class_name=class_name)
 
@@ -1329,7 +1462,7 @@ async def send_group_daily_reminder(group: Dict[str, Any]):
         )
     else:
         lines = [
-            f"🌆 <b>Вечернее напоминание для {class_name}!</b>",
+            f"🌆 <b>Вечернее напоминание для {html.escape(class_name)}!</b>",
             f"📅 <b>{tomorrow_nom}, {tomorrow_label} (завтра)</b>",
             f"\n📚 <b>Задания на завтра ({len(tasks)}):</b>"
         ]
@@ -1337,14 +1470,14 @@ async def send_group_daily_reminder(group: Dict[str, Any]):
             subj = str(t.get('subject', 'Предмет')).strip()
             icon = get_subject_icon(subj)
             desc = str(t.get('description', '')).strip()
-            mats = t.get('materials') or []
-            mat_badge = format_materials_badge(mats)
-            lines.append(f"{idx}. {icon} <b>{html.escape(subj)}</b>{mat_badge}: {html.escape(desc)}")
+            mat_badge = _format_group_material_tag(t)
+            lines.append(f"{idx}. {icon} <b>{html.escape(subj)}</b>: {html.escape(desc)}{mat_badge}")
 
-        lines.append("\n💡 <i>Спросите: «Что по алгебре?» или отправьте <code>/dz [предмет]</code>, чтобы посмотреть фото страниц.</i>")
+        lines.append("\n💡 <i>Спросите: «Что по алгебре?» или отправьте <code>/dz [предмет]</code>.</i>")
         text = "\n".join(lines)
 
-    btn = get_portal_keyboard("🚀 Открыть ДЗ Портал", chat_or_type="group")
+    uname = await _ensure_bot_username()
+    btn = get_portal_keyboard("Открыть в портале", chat_or_type="group", bot_username=uname)
     try:
         await bot.send_message(chat_id=chat_id, text=text, parse_mode="HTML", reply_markup=btn)
         logger.info(f"✅ Group reminder sent to {chat_id} ({group.get('title')})")
@@ -1356,11 +1489,11 @@ async def send_group_daily_reminder(group: Dict[str, Any]):
             pass
 
 async def send_group_weekly_reminder(group: Dict[str, Any]):
-    """Отправляет воскресный недельный дайджест заданий в групповой чат."""
+    """Отправляет воскресный недельный дайджест заданий в привязанный групповой чат."""
     chat_id = group.get("chat_id")
-    if not chat_id or not bot:
+    class_name = normalize_class_name(group.get("class_name"), default="")
+    if not chat_id or not bot or not class_name:
         return
-    class_name = group.get("class_name", "10-А")
     now_local = datetime.now(TARGET_TZ)
     monday = now_local.date() + timedelta(days=1)
     sunday = monday + timedelta(days=6)
@@ -1379,7 +1512,7 @@ async def send_group_weekly_reminder(group: Dict[str, Any]):
         return
 
     lines = [
-        f"🗓️ <b>План домашнего задания на неделю для {class_name}!</b>",
+        f"🗓️ <b>План домашнего задания на неделю для {html.escape(class_name)}!</b>",
         f"📅 <b>{monday.day} {RU_MONTHS[monday.month]} – {sunday.day} {RU_MONTHS[sunday.month]}</b>\n"
     ]
 
@@ -1391,13 +1524,13 @@ async def send_group_weekly_reminder(group: Dict[str, Any]):
             subj = str(t.get('subject', 'Предмет')).strip()
             icon = get_subject_icon(subj)
             desc = str(t.get('description', '')).strip()
-            mats = t.get('materials') or []
-            mat_badge = format_materials_badge(mats)
-            lines.append(f"  • {icon} <b>{html.escape(subj)}</b>{mat_badge}: {html.escape(desc)}")
+            mat_badge = _format_group_material_tag(t)
+            lines.append(f"  • {icon} <b>{html.escape(subj)}</b>: {html.escape(desc)}{mat_badge}")
         lines.append("")
 
     lines.append("🚀 <i>Открывайте ДЗ Портал для просмотра фото страниц и расписания:</i>")
-    btn = get_portal_keyboard("🗓️ Открыть Портал на неделю", chat_or_type="group")
+    uname = await _ensure_bot_username()
+    btn = get_portal_keyboard("Открыть в портале", chat_or_type="group", bot_username=uname)
     try:
         await bot.send_message(
             chat_id=chat_id,
@@ -2056,12 +2189,16 @@ def _get_verified_user_and_class(from_user) -> Tuple[bool, Optional[Dict[str, An
 
 
 def _resolve_target_class(event_obj) -> Tuple[bool, str, bool]:
-    """Возвращает (allowed, class_name, is_group) для Message или CallbackQuery."""
+    """Возвращает (allowed, class_name, is_group) для Message или CallbackQuery.
+    Если группа ещё не привязана (class_name is None/пустой), НЕ подставляет DEFAULT_CLASS_NAME."""
     chat = event_obj.chat if isinstance(event_obj, Message) else (event_obj.message.chat if getattr(event_obj, "message", None) else None)
     is_group = bool(chat and chat.type in ("group", "supergroup", "channel"))
     if is_group:
         grp = get_group_chat(chat.id)
-        cls = normalize_class_name(grp.get("class_name") if isinstance(grp, dict) else None, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        raw_cls = grp.get("class_name") if isinstance(grp, dict) else None
+        cls = normalize_class_name(raw_cls, default="") if raw_cls and str(raw_cls).strip() else ""
+        if not cls:
+            return False, "", True
         return True, cls, True
     ok, _, cls, _ = _get_verified_user_and_class(event_obj.from_user)
     return ok, cls, False
@@ -2116,10 +2253,18 @@ async def _send_verification_gate(message: Message, extra_note: str = "") -> Non
 
 
 async def _ensure_private_verified(message: Message) -> Tuple[bool, str, bool]:
-    """Проверяет доступ в личном чате или группе и при отказе выводит экран верификации."""
+    """Проверяет доступ в личном чате или привязанной группе и при отказе выводит нужную подсказку."""
     ok, cls, is_group = _resolve_target_class(message)
     if ok:
         return True, cls, is_group
+    if is_group:
+        await safe_reply(
+            message,
+            "⚠️ <b>Эта группа ещё не привязана к классу.</b>\n\n"
+            "Сначала подтвердите свой аккаунт в личке бота или попросите старосту/администратора привязать чат:\n"
+            "<code>/setclass 10-А</code>"
+        )
+        return False, "", True
     await _send_verification_gate(message)
     return False, "", False
 
@@ -2185,10 +2330,11 @@ async def _dispatch_access_request_notifications(req_row: Dict[str, Any]) -> Non
 
 @dp.message(Command("settings", "уведомления", "notif"))
 async def handle_settings(message: Message):
-    if message.chat.type == "private":
-        allowed, _, _ = await _ensure_private_verified(message)
-        if not allowed:
-            return
+    if await _reject_if_group_command(message):
+        return
+    allowed, _, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     prefs = get_notification_prefs(message.from_user.id)
     await safe_reply(
@@ -2199,10 +2345,11 @@ async def handle_settings(message: Message):
 
 @dp.message(Command("addtime", "добавить"))
 async def handle_add_time(message: Message, command: CommandObject = None):
-    if message.chat.type == "private":
-        allowed, _, _ = await _ensure_private_verified(message)
-        if not allowed:
-            return
+    if await _reject_if_group_command(message):
+        return
+    allowed, _, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     arg = command.args.strip() if command and command.args else ""
     norm = normalize_time_str(arg)
@@ -2242,10 +2389,11 @@ async def handle_add_time(message: Message, command: CommandObject = None):
 
 @dp.message(Command("deltime", "удалить"))
 async def handle_del_time(message: Message, command: CommandObject = None):
-    if message.chat.type == "private":
-        allowed, _, _ = await _ensure_private_verified(message)
-        if not allowed:
-            return
+    if await _reject_if_group_command(message):
+        return
+    allowed, _, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     arg = command.args.strip() if command and command.args else ""
     norm = normalize_time_str(arg)
@@ -2278,10 +2426,11 @@ async def handle_del_time(message: Message, command: CommandObject = None):
 
 @dp.message(Command("time", "время", "times"))
 async def handle_set_time(message: Message, command: CommandObject = None):
-    if message.chat.type == "private":
-        allowed, _, _ = await _ensure_private_verified(message)
-        if not allowed:
-            return
+    if await _reject_if_group_command(message):
+        return
+    allowed, _, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
     record_user_activity(message.from_user)
     arg = command.args.strip() if command and command.args else ""
     if not arg:
@@ -2769,11 +2918,12 @@ async def handle_start(message: Message, command: CommandObject = None):
 @dp.message(Command("web", "login", "pwa", "браузер"))
 async def handle_web_login_command(message: Message):
     if message.chat.type != "private":
+        uname = await _ensure_bot_username()
         await safe_reply(
             message,
             "🔐 Для входа в браузер или PWA напишите боту в личные сообщения команду <code>/web</code>.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="🔑 Войти через бота", url="https://t.me/my_hw_manager_bot?start=web_login")
+                InlineKeyboardButton(text="🔑 Написать боту", url=f"https://t.me/{uname}?start=web_login")
             ]]),
         )
         return
@@ -2851,26 +3001,31 @@ async def handle_set_group_class(message: Message, command: CommandObject = None
         await safe_reply(message, "ℹ️ Команда <code>/setclass 9-Б</code> привязывает групповой чат к классу и работает в группе.")
         return
     actor_db = get_user(message.from_user.id) if message.from_user else None
-    cls_arg = normalize_class_name((command.args or "").strip()) if command and command.args else ""
+    raw_cls_arg = (command.args or "").strip() if command and command.args else ""
+    cls_arg = normalize_class_name(raw_cls_arg, default="") if raw_cls_arg else ""
     if not _is_bot_admin(message.from_user) and not is_staff_for_class(actor_db, cls_arg):
         await safe_reply(message, "⛔ Менять класс группы может администратор или староста этого класса.")
         return
     if not cls_arg:
         await safe_reply(message, "Использование: <code>/setclass 9-Б</code>")
         return
+    prev_grp = get_group_chat(message.chat.id)
+    keep_time = (prev_grp.get("remind_time") or "18:00") if isinstance(prev_grp, dict) else "18:00"
     upsert_group_chat(
         chat_id=message.chat.id,
         title=message.chat.title or "Группа класса",
         chat_type=message.chat.type,
         added_by=message.from_user.id if message.from_user else None,
         is_active=1,
-        remind_time="18:00",
+        remind_time=keep_time,
         class_name=cls_arg,
     )
     await safe_reply(message, f"✅ Эта группа привязана к классу <b>{html.escape(cls_arg)}</b>.")
 
 @dp.message(Command("top", "leaderboard", "rating", "рейтинг"))
 async def handle_leaderboard_command(message: Message):
+    if await _reject_if_group_command(message):
+        return
     allowed, eff_cls, _ = await _ensure_private_verified(message)
     if not allowed:
         return
@@ -2886,7 +3041,7 @@ async def handle_leaderboard_command(message: Message):
 @dp.message(Command("remind", "notify"))
 async def handle_remind(message: Message, command: CommandObject = None):
     """
-    В группе настраивает групповые напоминания (/remind on/off/18:30).
+    В группе показывает статус напоминаний или настраивает их (/remind HH:MM | off).
     В личном чате отправляет мгновенное персональное напоминание.
     """
     if message.chat.type in ("group", "supergroup"):
@@ -2920,13 +3075,24 @@ async def handle_remind(message: Message, command: CommandObject = None):
 @dp.my_chat_member(ChatMemberUpdatedFilter(member_status_changed=JOIN_TRANSITION))
 async def on_bot_joined_group(event: ChatMemberUpdated):
     chat = event.chat
-    if chat.type in ("group", "supergroup"):
-        user = event.from_user
-        grp_cls = DEFAULT_CLASS_NAME
-        if user:
-            ok_u, _, u_cls, _ = _get_verified_user_and_class(user)
-            if ok_u and u_cls:
-                grp_cls = u_cls
+    if chat.type not in ("group", "supergroup"):
+        return
+    user = event.from_user
+    ok_u, _, u_cls, _ = _get_verified_user_and_class(user) if user else (False, None, "", None)
+
+    bot_obj = event.bot or bot
+    uname = _get_bot_username_sync()
+    if bot_obj is not None:
+        try:
+            me = await bot_obj.get_me()
+            if getattr(me, "username", None):
+                uname = me.username.strip().lstrip("@")
+                global _CACHED_BOT_USERNAME
+                _CACHED_BOT_USERNAME = uname
+        except Exception:
+            pass
+
+    if ok_u and u_cls:
         upsert_group_chat(
             chat_id=chat.id,
             title=chat.title or "Групповой чат",
@@ -2934,30 +3100,48 @@ async def on_bot_joined_group(event: ChatMemberUpdated):
             added_by=user.id if user else None,
             is_active=1,
             remind_time="18:00",
-            class_name=grp_cls
+            class_name=u_cls,
         )
         welcome_text = (
-            f"👋 <b>Всем привет! Я помощник по Д/З для {html.escape(chat.title or 'вашего класса')} ({html.escape(grp_cls)})!</b>\n\n"
-            "📌 <b>Простые команды в группе:</b>\n"
-            "• <b>/dz</b> (или <code>/dz алгебра</code>) — Д/З на завтра\n"
-            "• <b>/today</b> (или <code>/today физика</code>) — Д/З на сегодня\n"
-            "• <b>/week</b> — задания на всю неделю\n"
-            "• <b>/top</b> — таблица лидеров класса\n"
-            "• <b>/remind</b> — авто-напоминания группы (<code>on</code> / <code>off</code> / <code>18:30</code>)\n"
-            "• <b>/setclass</b> — сменить привязанный класс группы\n"
-            "• <b>/help</b> — справка по командам\n\n"
-            "💡 <i>Или просто напишите в чат: «Что завтра по алгебре?» — бот ответит!</i>"
+            f"👋 <b>Привет! Я бот ДЗ Портала для класса {html.escape(u_cls)}.</b>\n\n"
+            "📌 <b>Команды в группе:</b>\n"
+            "• <b>/dz</b> — Д/З на завтра (<code>/dz сегодня</code>, <code>/dz предмет</code>)\n"
+            "• <b>/week</b> — задания на неделю\n"
+            "• <b>/remind</b> — статус и время напоминаний (<code>18:00</code> / <code>off</code>)\n"
+            "• <b>/help</b> — справка\n\n"
+            "💡 <i>Также можно тегнуть меня или спросить в чате: «что задали по алгебре?».</i>"
         )
-        btn = get_portal_keyboard("🎒 Открыть ДЗ Портал", chat_or_type="group")
+    else:
+        upsert_group_chat(
+            chat_id=chat.id,
+            title=chat.title or "Групповой чат",
+            chat_type=chat.type,
+            added_by=user.id if user else None,
+            is_active=0,
+            remind_time="18:00",
+            class_name=None,
+        )
+        welcome_text = (
+            f"👋 <b>Бот ДЗ Портала добавлен в «{html.escape(chat.title or 'чат класса')}».</b>\n\n"
+            "⚠️ Чат пока <b>не привязан к классу</b>, потому что добавивший пользователь ещё не подтвердил аккаунт.\n\n"
+            "Как привязать группу:\n"
+            "1️⃣ Подтвердите номер телефона в личных сообщениях бота и передобавьте меня, <b>или</b>\n"
+            "2️⃣ Попросите старосту/администратора класса выполнить в чате команду:\n"
+            "<code>/setclass 10-А</code>"
+        )
+
+    btn = get_portal_keyboard("Открыть в портале", chat_or_type="group", bot_username=uname)
+    if bot_obj is None:
+        return
+    try:
+        await bot_obj.send_message(chat.id, welcome_text, parse_mode="HTML", reply_markup=btn)
+        logger.info(f"✅ Bot joined group {chat.id} ({chat.title}), bound_class={u_cls if (ok_u and u_cls) else None}")
+    except Exception as e:
+        logger.warning(f"Could not send welcome message to group {chat.id} with markup: {e}")
         try:
-            await event.bot.send_message(chat.id, welcome_text, parse_mode="HTML", reply_markup=btn)
-            logger.info(f"✅ Bot joined group {chat.id} ({chat.title}) and sent welcome message.")
-        except Exception as e:
-            logger.warning(f"Could not send welcome message to group {chat.id} with markup: {e}")
-            try:
-                await event.bot.send_message(chat.id, welcome_text, parse_mode="HTML")
-            except Exception:
-                pass
+            await bot_obj.send_message(chat.id, welcome_text, parse_mode="HTML")
+        except Exception:
+            pass
 
 @dp.my_chat_member(ChatMemberUpdatedFilter(member_status_changed=LEAVE_TRANSITION))
 async def on_bot_left_group(event: ChatMemberUpdated):
@@ -2976,7 +3160,9 @@ async def handle_tomorrow(message: Message, command: CommandObject = None):
         return
     record_user_activity(message.from_user)
     now_local = datetime.now(TARGET_TZ)
-    tomorrow = now_local.date() + timedelta(days=1)
+    today_date = now_local.date()
+    today_str = today_date.isoformat()
+    tomorrow = today_date + timedelta(days=1)
     tomorrow_str = tomorrow.isoformat()
     tomorrow_nom = RU_WEEKDAYS_NOMINATIVE.get(tomorrow.weekday(), "Завтра")
     tomorrow_label = f"{tomorrow.day} {RU_MONTHS[tomorrow.month]}"
@@ -2985,21 +3171,41 @@ async def handle_tomorrow(message: Message, command: CommandObject = None):
         arg_subject = command.args.strip()
         arg_low = arg_subject.lower()
         if arg_low in ("сегодня", "today"):
-            await handle_today_tasks(message, command=CommandObject(prefix="/", command="today", args=None))
+            if is_group:
+                weekday_nom = RU_WEEKDAYS_NOMINATIVE.get(today_date.weekday(), "Сегодня")
+                date_label = f"{today_date.day} {RU_MONTHS[today_date.month]}"
+                today_tasks = get_class_tasks_for_date(today_str, class_name=eff_cls)
+                await _send_group_tasks_summary(
+                    message,
+                    f"📋 <b>Д/З на сегодня ({weekday_nom}, {date_label}) · {html.escape(eff_cls)}:</b>",
+                    today_tasks,
+                    empty_html=f"🎉 <b>На сегодня ({weekday_nom}, {date_label}) для {html.escape(eff_cls)} ничего не задано!</b>",
+                )
+            else:
+                await handle_today_tasks(message, command=CommandObject(prefix="/", command="today", args=None))
             return
         if arg_low.startswith(("сегодня ", "today ")):
             subj_part = arg_subject.split(maxsplit=1)[1].strip()
-            await handle_today_tasks(message, command=CommandObject(prefix="/", command="today", args=subj_part))
+            await send_subject_homework(message, subject_query=subj_part, target_date_str=today_str, class_name=eff_cls)
             return
         await send_subject_homework(message, subject_query=arg_subject, target_date_str=tomorrow_str, class_name=eff_cls)
         return
 
     tasks = get_class_tasks_for_date(tomorrow_str, class_name=eff_cls)
 
+    if is_group:
+        await _send_group_tasks_summary(
+            message,
+            f"📚 <b>Д/З на завтра ({tomorrow_nom}, {tomorrow_label}) · {html.escape(eff_cls)}:</b>",
+            tasks,
+            empty_html=f"🎉 <b>На завтра ({tomorrow_nom}, {tomorrow_label}) для {html.escape(eff_cls)} ничего не задано!</b>",
+        )
+        return
+
     if not tasks:
         upcoming_lines = []
         try:
-            pending = get_pending_tasks(message.from_user.id if not is_group else 0, class_name=eff_cls)
+            pending = get_pending_tasks(message.from_user.id, class_name=eff_cls)
             upcoming_list = [t for t in pending if str(t.get("due_date", "")) > tomorrow_str][:3]
             for t in upcoming_list:
                 s_name = t.get("subject", "Предмет")
@@ -3053,66 +3259,58 @@ async def handle_remind_group(message: Message, command: CommandObject = None):
         )
         return
 
-    group_info = get_group_chat(chat.id)
-    if not group_info:
-        upsert_group_chat(
-            chat_id=chat.id,
-            title=chat.title or "Группа класса",
-            chat_type=chat.type,
-            added_by=message.from_user.id if message.from_user else None,
-            is_active=1,
-            remind_time="18:00"
-        )
-        group_info = get_group_chat(chat.id) or {}
+    allowed, grp_cls, _ = await _ensure_private_verified(message)
+    if not allowed:
+        return
 
-    cur_active = bool(group_info.get("is_active", 1))
-    cur_time = group_info.get("remind_time", "18:00")
+    group_info = get_group_chat(chat.id) or {}
+    cur_active = bool(group_info.get("is_active", 0))
+    cur_time = group_info.get("remind_time") or "18:00"
 
-    if command and command.args:
-        arg = command.args.strip().lower()
-        if arg in ("off", "0", "выкл", "disable", "stop"):
+    raw_arg = (command.args or "").strip() if command and command.args else ""
+    if raw_arg:
+        actor_db = get_user(message.from_user.id) if message.from_user else None
+        if not _is_bot_admin(message.from_user) and not is_staff_for_class(actor_db, grp_cls):
+            await safe_reply(
+                message,
+                f"⛔ Изменять время или отключать напоминания группы может только администратор или староста класса <b>{html.escape(grp_cls)}</b>."
+            )
+            return
+
+        arg = raw_arg.lower()
+        if arg in ("off", "выкл", "disable", "stop"):
             set_group_reminder(chat.id, is_active=False)
             await safe_reply(
                 message,
                 "🔕 <b>Ежедневные напоминания в этой группе выключены.</b>\n"
-                "Чтобы включить обратно, отправьте: <code>/remind on</code>",
+                "Чтобы включить их обратно, укажите время: <code>/remind 18:00</code>",
             )
             return
-        elif arg in ("on", "1", "вкл", "enable", "start"):
-            set_group_reminder(chat.id, is_active=True)
+
+        norm = normalize_time_str(arg) if ":" in arg else None
+        if norm:
+            set_group_reminder(chat.id, is_active=True, remind_time=norm)
             await safe_reply(
                 message,
-                f"🔔 <b>Ежедневные напоминания в группе включены!</b>\n"
-                f"⏰ Время отправки: <b>{cur_time}</b> (Asia/Tashkent).\n"
-                f"Бот будет каждый вечер присылать список Д/З на завтра.",
+                f"🔔 <b>Напоминания группы включены на {norm}!</b> (Asia/Tashkent)\n"
+                f"Каждый день в <b>{norm}</b> бот будет публиковать сводку Д/З на завтра для <b>{html.escape(grp_cls)}</b>.",
             )
             return
-        else:
-            norm = normalize_time_str(arg)
-            if norm:
-                set_group_reminder(chat.id, is_active=True, remind_time=norm)
-                await safe_reply(
-                    message,
-                    f"⏰ <b>Время вечернего напоминания в группе изменено на {norm}!</b>\n"
-                    f"Каждый день в {norm} бот будет публиковать уроки на завтра.",
-                )
-                return
-            else:
-                await safe_reply(
-                    message,
-                    "❌ Неверный формат времени. Используйте ЧЧ:ММ (например: <code>/remind 18:30</code>) или <code>/remind on/off</code>.",
-                )
-                return
+
+        await safe_reply(
+            message,
+            "❌ Неверный формат. Используйте <code>/remind HH:MM</code> (например: <code>/remind 18:30</code>) или <code>/remind off</code>.",
+        )
+        return
 
     status_str = "🔔 <b>Включены</b>" if cur_active else "🔕 <b>Выключены</b>"
     text = (
-        f"⚙️ <b>Напоминания группы «{html.escape(chat.title or '')}»:</b>\n\n"
+        f"⚙️ <b>Напоминания группы ({html.escape(grp_cls)}):</b>\n\n"
         f"• Статус: {status_str}\n"
-        f"• Время отправки: <b>{cur_time}</b> (Asia/Tashkent)\n\n"
-        f"📌 <b>Команды управления:</b>\n"
-        f"• <code>/remind off</code> — выключить\n"
-        f"• <code>/remind on</code> — включить\n"
-        f"• <code>/remind 19:00</code> — изменить время\n"
+        f"• Время: <b>{html.escape(str(cur_time))}</b> (Asia/Tashkent)\n\n"
+        f"📌 <b>Управление (для старосты и админа):</b>\n"
+        f"• <code>/remind 18:30</code> — установить время и включить\n"
+        f"• <code>/remind off</code> — выключить напоминания"
     )
     await safe_reply(message, text)
 
@@ -3200,6 +3398,8 @@ async def handle_notify_all(message: Message, command: CommandObject = None):
 
 @dp.message(Command("today", "сегодня"))
 async def handle_today_tasks(message: Message, command: CommandObject = None):
+    if await _reject_if_group_command(message, "ℹ️ В группе используйте команду <code>/dz сегодня</code> (или <code>/dz сегодня предмет</code>)."):
+        return
     allowed, eff_cls, is_group = await _ensure_private_verified(message)
     if not allowed:
         return
@@ -3214,10 +3414,7 @@ async def handle_today_tasks(message: Message, command: CommandObject = None):
         await send_subject_homework(message, subject_query=arg_subject, target_date_str=today_str, class_name=eff_cls)
         return
 
-    if is_group:
-        tasks = get_class_tasks_for_date(today_str, class_name=eff_cls)
-    else:
-        tasks = get_today_tasks(message.from_user.id, today_str, class_name=eff_cls)
+    tasks = get_today_tasks(message.from_user.id, today_str, class_name=eff_cls)
 
     if not tasks:
         await safe_reply(
@@ -3246,12 +3443,14 @@ async def handle_today_tasks(message: Message, command: CommandObject = None):
 
 @dp.message(Command("overdue"))
 async def handle_overdue(message: Message):
+    if await _reject_if_group_command(message):
+        return
     allowed, eff_cls, is_group = await _ensure_private_verified(message)
     if not allowed:
         return
     record_user_activity(message.from_user)
     today_str = get_local_today().isoformat()
-    overdue = get_overdue_tasks(0 if is_group else message.from_user.id, today_str, class_name=eff_cls)
+    overdue = get_overdue_tasks(message.from_user.id, today_str, class_name=eff_cls)
 
     if not overdue:
         await safe_reply(message, "✨ <b>Просроченных заданий нет! Вы молодец!</b>", reply_markup=get_portal_keyboard(chat_or_type=message))
@@ -3270,6 +3469,8 @@ async def handle_overdue(message: Message):
 
 @dp.message(Command("priority", "pending"))
 async def handle_priority(message: Message):
+    if await _reject_if_group_command(message):
+        return
     allowed, eff_cls, is_group = await _ensure_private_verified(message)
     if not allowed:
         return
@@ -3278,7 +3479,7 @@ async def handle_priority(message: Message):
     today_str = today.isoformat()
     tomorrow_str = (today + timedelta(days=1)).isoformat()
     in2days_str = (today + timedelta(days=2)).isoformat()
-    tasks = get_pending_tasks(0 if is_group else message.from_user.id, class_name=eff_cls)
+    tasks = get_pending_tasks(message.from_user.id, class_name=eff_cls)
 
     if not tasks:
         await safe_reply(message, "🎉 <b>У вас нет невыполненных заданий! Всё чисто.</b>", reply_markup=get_portal_keyboard(chat_or_type=message))
@@ -3331,10 +3532,12 @@ async def handle_weekly_command(message: Message):
         return
     record_user_activity(message.from_user)
     text, has_tasks = build_weekly_notification(0 if is_group else message.from_user.id, class_name=eff_cls)
+    uname = await _ensure_bot_username()
+    btn_label = "Открыть в портале" if is_group else "🗓️ Открыть Портал на неделю"
     await safe_reply(
         message,
         text,
-        reply_markup=get_portal_keyboard("🗓️ Открыть Портал на неделю", chat_or_type=message)
+        reply_markup=get_portal_keyboard(btn_label, chat_or_type=message, bot_username=uname)
     )
 
 @dp.message(Command("broadcast_weekly", "notify_week"))
@@ -3349,6 +3552,8 @@ async def handle_broadcast_weekly(message: Message):
 
 @dp.message(Command("add"))
 async def handle_add(message: Message, command: CommandObject):
+    if await _reject_if_group_command(message):
+        return
     allowed, eff_cls, _ = await _ensure_private_verified(message)
     if not allowed:
         return
@@ -3387,6 +3592,8 @@ async def handle_add(message: Message, command: CommandObject):
 
 @dp.message(Command("done"))
 async def handle_done(message: Message, command: CommandObject):
+    if await _reject_if_group_command(message):
+        return
     allowed, eff_cls, _ = await _ensure_private_verified(message)
     if not allowed:
         return
@@ -3406,6 +3613,8 @@ async def handle_done(message: Message, command: CommandObject):
 
 @dp.message(Command("delete"))
 async def handle_delete(message: Message, command: CommandObject):
+    if await _reject_if_group_command(message):
+        return
     allowed, _, _ = await _ensure_private_verified(message)
     if not allowed:
         return
@@ -3423,6 +3632,8 @@ async def handle_delete(message: Message, command: CommandObject):
 
 @dp.message(Command("delete_all"))
 async def handle_delete_all(message: Message):
+    if await _reject_if_group_command(message):
+        return
     allowed, _, _ = await _ensure_private_verified(message)
     if not allowed:
         return
@@ -3432,6 +3643,8 @@ async def handle_delete_all(message: Message):
 
 @dp.message(Command("materials"))
 async def handle_materials(message: Message, command: CommandObject):
+    if await _reject_if_group_command(message):
+        return
     allowed, eff_cls, _ = await _ensure_private_verified(message)
     if not allowed:
         return
@@ -3473,19 +3686,23 @@ async def handle_materials(message: Message, command: CommandObject):
 async def handle_help(message: Message):
     record_user_activity(message.from_user)
     allowed, eff_cls, is_group = _resolve_target_class(message)
-    cls_lbl = html.escape(eff_cls or DEFAULT_CLASS_NAME)
+    uname = await _ensure_bot_username()
     if is_group:
+        cls_lbl = html.escape(eff_cls) if (allowed and eff_cls) else "не привязан"
         help_text = (
-            f"🤖 <b>Простые команды бота в группе {cls_lbl}:</b>\n\n"
-            "• <b>/dz</b> — Д/З на завтра (или <code>/dz алгебра</code>, <code>/dz сегодня</code>)\n"
-            "• <b>/today</b> — Д/З на сегодня (или <code>/today физика</code>)\n"
-            "• <b>/week</b> — задания на всю неделю\n"
-            "• <b>/top</b> — таблица лидеров класса\n"
-            "• <b>/remind</b> — авто-напоминания группы (<code>on</code> / <code>off</code> / <code>18:30</code>)\n"
+            f"🤖 <b>Команды бота в группе (класс: {cls_lbl}):</b>\n\n"
+            "• <b>/dz</b> — Д/З на завтра\n"
+            "• <b>/dz сегодня</b> — Д/З на сегодня\n"
+            "• <b>/dz [предмет]</b> — Д/З по предмету\n"
+            "• <b>/week</b> — задания на неделю\n"
+            "• <b>/remind</b> — статус напоминаний (<code>/remind 18:30</code>, <code>/remind off</code> для старост)\n"
+            "• <b>/setclass [класс]</b> — привязать чат к классу (для старост и админов)\n"
             "• <b>/help</b> — эта справка\n\n"
-            "💡 <i>Или просто спросите в чате: «что задали на завтра по алгебре?» — бот ответит!</i>"
+            "💡 <i>Также можно тегнуть бота или спросить: «что задали по алгебре?».</i>"
         )
+        kb = get_portal_keyboard("Открыть в портале", chat_or_type=message, bot_username=uname)
     else:
+        cls_lbl = html.escape(eff_cls or DEFAULT_CLASS_NAME)
         header_cls = f"({cls_lbl})" if allowed else "(Школьный ДЗ Портал)"
         help_text = (
             f"🤖 <b>Команды ДЗ Бота {header_cls}:</b>\n\n"
@@ -3500,9 +3717,10 @@ async def handle_help(message: Message):
             "• <b>/top</b> — 🏆 Таблица лидеров класса\n"
             "• <b>/settings</b> — Настройки уведомлений (18:00)\n"
             "• <b>/done &lt;id&gt;</b> — Отметить задание выполненным\n\n"
-            "💡 <i>В группе можно использовать короткие команды /dz, /today, /week, /top, /remind!</i>"
+            "💡 <i>В группе доступны команды /dz, /week, /remind, /help.</i>"
         )
-    await safe_reply(message, help_text, reply_markup=get_portal_keyboard(chat_or_type=message))
+        kb = get_portal_keyboard(chat_or_type=message, bot_username=uname)
+    await safe_reply(message, help_text, reply_markup=kb)
 
 @dp.message(Command("cleanup"))
 async def cmd_cleanup(message: Message):
@@ -3519,6 +3737,10 @@ async def cmd_cleanup(message: Message):
         parse_mode="HTML"
     )
 
+GROUP_AUTOREPLY_COOLDOWN_SEC = 30.0
+_GROUP_AUTOREPLY_LAST_TS: Dict[int, float] = {}
+
+
 # --- Умная обработка текстовых запросов и fallback ---
 @dp.message()
 async def handle_text_fallback(message: Message):
@@ -3527,7 +3749,7 @@ async def handle_text_fallback(message: Message):
     if not raw_text:
         return
 
-    is_group = message.chat.type in ("group", "supergroup")
+    is_group = _is_group_chat(message.chat)
 
     # Заявка без номера телефона: ожидание ФИО после выбора класса
     if not is_group and message.from_user:
@@ -3566,57 +3788,49 @@ async def handle_text_fallback(message: Message):
                 await safe_reply(message, "⚠️ Не удалось сохранить заявку. Попробуйте позже или выберите другой способ через /start.")
             return
 
-    # Запасная обработка команд со слэшем (на случай если Command filter не сработал из-за формата mention)
+    # Запасная обработка команд со слэшем — только базовые групповые команды
     if raw_text.startswith("/"):
         parts = raw_text.split(maxsplit=1)
         cmd_part = parts[0].lower().lstrip("/")
         cmd_clean = cmd_part.split("@")[0]
         cmd_args = parts[1].strip() if len(parts) > 1 else None
 
-        if cmd_clean in ("tomorrow", "завтра", "dz", "дз", "hw", "tasks"):
+        if cmd_clean in ("dz", "дз"):
             fake_cmd = CommandObject(prefix="/", command=cmd_clean, args=cmd_args)
             await handle_tomorrow(message, command=fake_cmd)
             return
-        elif cmd_clean in ("today", "сегодня"):
-            fake_cmd = CommandObject(prefix="/", command=cmd_clean, args=cmd_args)
-            await handle_today_tasks(message, command=fake_cmd)
-            return
-        elif cmd_clean in ("week", "weekly", "неделя"):
+        elif cmd_clean in ("week", "неделя"):
             await handle_weekly_command(message)
             return
-        elif cmd_clean in ("top", "leaderboard", "rating", "рейтинг"):
-            await handle_leaderboard_command(message)
-            return
-        elif cmd_clean in ("remind", "notify", "remind_group", "group_remind"):
+        elif cmd_clean == "remind":
             fake_cmd = CommandObject(prefix="/", command=cmd_clean, args=cmd_args)
             await handle_remind(message, command=fake_cmd)
-            return
-        elif cmd_clean in ("priority", "pending"):
-            await handle_priority(message)
-            return
-        elif cmd_clean == "overdue":
-            await handle_overdue(message)
             return
         elif cmd_clean == "help":
             await handle_help(message)
             return
-        elif cmd_clean == "web":
-            await handle_web_login_command(message)
+        elif cmd_clean == "setclass":
+            fake_cmd = CommandObject(prefix="/", command=cmd_clean, args=cmd_args)
+            await handle_set_group_class(message, command=fake_cmd)
             return
+        return
 
     bot_info = None
     try:
         bot_info = await bot.get_me() if bot else None
+        if bot_info and getattr(bot_info, "username", None):
+            global _CACHED_BOT_USERNAME
+            _CACHED_BOT_USERNAME = bot_info.username.strip().lstrip("@")
     except Exception:
         pass
-    bot_username = (bot_info.username.lower() if bot_info and bot_info.username else "")
+    bot_username = (_get_bot_username_sync() if bot_info is None else (bot_info.username or _get_bot_username_sync())).lower()
 
     # Проверка упоминания бота или ответа боту в группе
     is_mentioned = False
     if is_group:
         if bot_username and f"@{bot_username}" in raw_text.lower():
             is_mentioned = True
-        elif message.reply_to_message and bot_info and message.reply_to_message.from_user.id == bot_info.id:
+        elif message.reply_to_message and bot_info and message.reply_to_message.from_user and message.reply_to_message.from_user.id == bot_info.id:
             is_mentioned = True
 
     # Регулярные выражения для распознавания вопросов о Д/З
@@ -3634,6 +3848,13 @@ async def handle_text_fallback(message: Message):
     if is_group and not is_mentioned and not is_hw_query:
         # В групповом чате бот не спамит и игнорирует обычные разговоры одноклассников
         return
+
+    if is_group:
+        now_mono = time.monotonic()
+        last_ts = _GROUP_AUTOREPLY_LAST_TS.get(message.chat.id, 0.0)
+        if (now_mono - last_ts) < GROUP_AUTOREPLY_COOLDOWN_SEC:
+            return
+        _GROUP_AUTOREPLY_LAST_TS[message.chat.id] = now_mono
 
     allowed, eff_cls, is_group = await _ensure_private_verified(message)
     if not allowed:
@@ -3664,10 +3885,19 @@ async def handle_text_fallback(message: Message):
             tasks = get_class_tasks_for_date(tomorrow_str, class_name=eff_cls)
             day_title = "завтра"
 
+        if is_group:
+            await _send_group_tasks_summary(
+                message,
+                f"📚 <b>Д/З на {day_title} ({html.escape(eff_cls)}):</b>",
+                tasks,
+                empty_html=f"🎉 <b>На {day_title} ({html.escape(eff_cls)}) уроков не задано!</b>",
+            )
+            return
+
         if not tasks:
             upcoming_lines = []
             try:
-                pending = get_pending_tasks(message.from_user.id if not is_group else 0, class_name=eff_cls)
+                pending = get_pending_tasks(message.from_user.id, class_name=eff_cls)
                 target_str = today_str if day_title == "сегодня" else tomorrow_str
                 upcoming_list = [t for t in pending if str(t.get("due_date", "")) > target_str][:3]
                 for t in upcoming_list:

@@ -1384,7 +1384,7 @@
                 </div>
                 <div class="flex items-center justify-between">
                   <span class="text-slate-500 dark:text-sky-100/65">Версия</span>
-                  <span id="settings-app-version" class="font-mono font-bold text-[#2077cf] dark:text-sky-300">v1.0.34</span>
+                  <span id="settings-app-version" class="font-mono font-bold text-[#2077cf] dark:text-sky-300">v1.0.35</span>
                 </div>
                 <div class="flex items-center justify-between">
                   <span class="text-slate-500 dark:text-sky-100/65">Часовой пояс</span>
@@ -2923,6 +2923,7 @@
 
     function _clickDownloadLink(href, filename, openNewTab = false) {
       const a = document.createElement('a');
+      a.dataset.trackSkip = '1';
       a.href = href;
       if (filename) a.download = filename;
       if (openNewTab) a.target = '_blank';
@@ -3099,7 +3100,7 @@
         const padClass = compact ? 'px-2.5 py-1 rounded-lg' : 'px-3 py-1.5 rounded-xl';
         const maxWClass = compact ? 'max-w-[160px] truncate' : 'max-w-[230px] sm:max-w-[320px] truncate';
         return `
-          <button type="button" onclick="downloadMaterialFileFromEl(this)" data-mat-id="${Number(meta.id) || 0}" data-file-name="${escapeHtml(meta.filename)}" data-file-url="${escapeHtml(meta.downloadUrl)}" class="inline-flex items-center gap-1.5 ${padClass} text-xs font-bold border ${info.cardClass} hover:opacity-90 active:scale-[0.98] transition shadow-2xs max-w-full" title="Скачать ${escapeHtml(meta.filename)}">
+          <button type="button" onclick="downloadMaterialFileFromEl(this)" data-track-key="download_material" data-track-label="Скачал материал" data-mat-id="${Number(meta.id) || 0}" data-file-name="${escapeHtml(meta.filename)}" data-file-url="${escapeHtml(meta.downloadUrl)}" class="inline-flex items-center gap-1.5 ${padClass} text-xs font-bold border ${info.cardClass} hover:opacity-90 active:scale-[0.98] transition shadow-2xs max-w-full" title="Скачать ${escapeHtml(meta.filename)}">
             <span class="px-1.5 py-0.5 rounded border text-[9px] font-black font-mono shrink-0 ${info.pillClass}">${escapeHtml(info.extLabel)}</span>
             <span class="${maxWClass}">${escapeHtml(meta.filename)}</span>
             ${meta.sizeText ? `<span class="text-[10px] opacity-80 font-mono shrink-0">${escapeHtml(meta.sizeText)}</span>` : ''}
@@ -3525,6 +3526,7 @@
         container.firstChild.remove();
       }
       const toast = document.createElement('div');
+      toast.dataset.trackSkip = '1';
       const bgClass = type === 'warning'
         ? 'bg-amber-500 text-slate-950 shadow-amber-500/30'
         : 'bg-[#0e223b] text-white ring-1 ring-white/15 shadow-black/60';
@@ -10479,7 +10481,7 @@
       } catch (e) {}
     }
 
-    const CLIENT_APP_VERSION = 'v1.0.34';
+    const CLIENT_APP_VERSION = 'v1.0.35';
 
     function registerPwaServiceWorker() {
       if (!('serviceWorker' in navigator)) {
@@ -10764,6 +10766,7 @@
 
     const AnalyticsTracker = {
       queue: [],
+      recentDedup: {},
       initialized: false,
       flushTimer: null,
       heartbeatTimer: null,
@@ -10781,6 +10784,16 @@
 
       enqueue(type, key, label) {
         if (!userId || this.isExcludedUser()) return;
+        const t = String(type || 'click').toLowerCase();
+        if (t !== 'heartbeat') {
+          const dkey = (t === 'visit' || t === 'app_opened')
+            ? 'visit_any'
+            : `${t}:${String(key || '').toLowerCase()}`;
+          const nowMs = Date.now();
+          const prevMs = this.recentDedup[dkey] || 0;
+          if (prevMs && (nowMs - prevMs) <= 3000) return;
+          this.recentDedup[dkey] = nowMs;
+        }
         this.queue.push({ type, key, label });
         if (this.queue.length > this.maxQueue) {
           this.queue.splice(0, this.queue.length - this.maxQueue);
@@ -11057,13 +11070,18 @@
           feedEl.innerHTML = '<div class="text-center py-6 text-xs text-slate-400 dark:text-sky-100/50 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.04]">События появятся сразу после первых действий учеников</div>';
         } else {
           feedEl.innerHTML = feed.slice(0, 50).map((ev) => {
-            const typeBadge = ev.type === 'visit'
-              ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[9.5px] font-bold">Заход</span>'
-              : ev.type === 'leave'
-                ? '<span class="px-1.5 py-0.5 rounded-md bg-slate-500/15 text-slate-500 dark:text-slate-300 text-[9.5px] font-bold">Выход</span>'
-                : ev.type === 'db'
-                  ? '<span class="px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-600 dark:text-violet-300 text-[9.5px] font-bold">БД</span>'
-                  : '<span class="px-1.5 py-0.5 rounded-md bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 text-[9.5px] font-bold">Клик</span>';
+            const evSurface = ev.surface || ev.platform || 'Web';
+            const isBotEvent = evSurface === 'TG_BOT' || ev.type === 'bot_command' || ev.type === 'bot_callback';
+            const isVisitEvent = !isBotEvent && (ev.type === 'visit' || ev.type === 'app_opened');
+            const typeBadge = isBotEvent
+              ? '<span class="px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-600 dark:text-violet-300 text-[9.5px] font-bold">Бот</span>'
+              : isVisitEvent
+                ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[9.5px] font-bold">Заход</span>'
+                : ev.type === 'leave'
+                  ? '<span class="px-1.5 py-0.5 rounded-md bg-slate-500/15 text-slate-500 dark:text-slate-300 text-[9.5px] font-bold">Выход</span>'
+                  : ev.type === 'db'
+                    ? '<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9.5px] font-bold">БД</span>'
+                    : '<span class="px-1.5 py-0.5 rounded-md bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 text-[9.5px] font-bold">Клик</span>';
             const rawNick = String(ev.nick || '').trim().replace(/^@+/, '');
             const nickLabel = rawNick ? `@${rawNick}` : '';
             return `
@@ -11074,7 +11092,7 @@
                     ${nickLabel ? `<span class="text-[10.5px] text-slate-400 dark:text-sky-100/50 truncate">${escapeHtml(nickLabel)}</span>` : ''}
                     ${typeBadge}
                   </div>
-                  <p class="text-[11px] text-slate-600 dark:text-sky-100/75 truncate mt-0.5">${escapeHtml(ev.label || 'Действие')} · ${escapeHtml(ev.platform || 'Web')}</p>
+                  <p class="text-[11px] text-slate-600 dark:text-sky-100/75 truncate mt-0.5">${escapeHtml(ev.label || 'Действие')} · ${escapeHtml(evSurface)}</p>
                 </div>
                 <span class="text-[10px] font-mono text-slate-400 dark:text-sky-100/50 shrink-0">${escapeHtml(formatRelativeAgo(ev.seconds_ago))}</span>
               </div>
@@ -11149,7 +11167,7 @@
             <div class="text-right shrink-0 space-y-0.5">
               <div class="text-[11px] font-extrabold font-mono text-slate-800 dark:text-white">${Number(u.visits) || 0} <span class="text-[9.5px] font-semibold text-slate-400">заход</span></div>
               <div class="text-[11px] font-extrabold font-mono text-[#2077cf] dark:text-sky-300">${Number(u.clicks) || 0} <span class="text-[9.5px] font-semibold text-slate-400">клик</span></div>
-              ${Number(u.bot_calls) > 0 ? `<div class="text-[10.5px] font-extrabold font-mono text-emerald-600 dark:text-emerald-300">${Number(u.bot_calls)} <span class="text-[9.5px] font-semibold text-slate-400">бот</span></div>` : ''}
+              ${Number(u.bot_calls) > 0 ? `<div class="text-[10.5px] font-extrabold font-mono text-violet-600 dark:text-violet-300">${Number(u.bot_calls)} <span class="text-[9.5px] font-semibold text-slate-400">бот</span></div>` : ''}
             </div>
           </div>
         `;

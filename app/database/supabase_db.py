@@ -1390,13 +1390,21 @@ def cleanup_old_tasks(days: int = 30) -> int:
 # ГРУППОВЫЕ ЧАТЫ (GROUP CHATS) И ПОИСК ЗАДАНИЙ ДЛЯ КЛАССА
 # ─────────────────────────────────────────────────────────────
 
-def upsert_group_chat(chat_id: int, title: str = "", chat_type: str = "group", added_by: Optional[int] = None, is_active: int = 1, remind_time: str = "18:00", class_name: str = "10-А") -> bool:
+def _normalize_optional_group_class(class_name: Optional[str]) -> Optional[str]:
+    """Нормализует класс группы, сохраняя None для ещё не привязанных чатов."""
+    if class_name is None or not str(class_name).strip():
+        return None
+    norm = normalize_class_name(class_name, default="")
+    return norm or None
+
+
+def upsert_group_chat(chat_id: int, title: str = "", chat_type: str = "group", added_by: Optional[int] = None, is_active: int = 1, remind_time: str = "18:00", class_name: Optional[str] = None) -> bool:
     """Сохраняет или обновляет информацию о групповом чате класса."""
     client = get_supabase_client()
     if not client:
         return False
     try:
-        norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        norm_cls = _normalize_optional_group_class(class_name)
         data = {
             "chat_id": chat_id,
             "title": title or "Групповой чат",
@@ -1423,7 +1431,7 @@ def get_group_chat(chat_id: int) -> Optional[Dict[str, Any]]:
         res = client.table("group_chats").select("*").eq("chat_id", chat_id).execute()
         if res.data and len(res.data) > 0:
             row = dict(res.data[0])
-            row["class_name"] = normalize_class_name(row.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            row["class_name"] = _normalize_optional_group_class(row.get("class_name"))
             return row
         return None
     except Exception as e:
@@ -1431,7 +1439,7 @@ def get_group_chat(chat_id: int) -> Optional[Dict[str, Any]]:
         return None
 
 def get_active_group_chats() -> List[Dict[str, Any]]:
-    """Возвращает список всех активных групповых чатов для отправки напоминаний."""
+    """Возвращает список всех активных привязанных групповых чатов для отправки напоминаний."""
     client = get_supabase_client()
     if not client:
         return []
@@ -1440,7 +1448,10 @@ def get_active_group_chats() -> List[Dict[str, Any]]:
         out = []
         for row in (res.data or []):
             r = dict(row)
-            r["class_name"] = normalize_class_name(r.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            norm_cls = _normalize_optional_group_class(r.get("class_name"))
+            if not norm_cls:
+                continue
+            r["class_name"] = norm_cls
             out.append(r)
         return out
     except Exception as e:
@@ -2070,6 +2081,7 @@ def load_analytics_snapshot_supabase() -> Tuple[Dict[int, Dict[str, Any]], Dict[
                 "platform": _norm_analytics_platform(u.get("platform")),
                 "visits": int(u.get("visits") or 0),
                 "clicks": int(u.get("clicks") or 0),
+                "bot_calls": int(u.get("bot_calls") or 0),
                 "last_seen": float(u.get("last_seen") or 0.0),
                 "first_seen": float(u.get("first_seen") or 0.0),
                 "last_action": str(u.get("last_action") or "")[:140],
@@ -2118,6 +2130,7 @@ def load_analytics_snapshot_supabase() -> Tuple[Dict[int, Dict[str, Any]], Dict[
                     "platform": ev["platform"],
                     "visits": 0,
                     "clicks": 0,
+                    "bot_calls": 0,
                     "last_seen": 0.0,
                     "first_seen": ev["ts"],
                     "last_action": "",
