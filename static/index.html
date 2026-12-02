@@ -72,9 +72,43 @@
       z-index: -1;
     }
 
-    #autumn-leaves-canvas {
-      contain: strict;
+    /* Аппаратный зимний снег на чистом CSS @keyframes (без JS, blur и box-shadow) */
+    #winter-snow-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+      display: none;
+    }
+    #winter-snow-layer.is-active {
+      display: block;
+    }
+    @keyframes winter-snow-fall {
+      0% {
+        transform: translate3d(var(--sx, 0vw), -8vh, 0);
+      }
+      50% {
+        transform: translate3d(calc(var(--sx, 0vw) + var(--dx, 16px)), 50vh, 0);
+      }
+      100% {
+        transform: translate3d(var(--sx, 0vw), 108vh, 0);
+      }
+    }
+    .winter-flake {
+      position: absolute;
+      top: 0;
+      left: 0;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, var(--a, 0.50));
+      pointer-events: none;
       will-change: transform;
+      animation-name: winter-snow-fall;
+      animation-duration: var(--d, 13s);
+      animation-delay: var(--dl, 0s);
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+      animation-play-state: running;
     }
 
     /* Полное скрытие полос прокрутки на всех браузерах и ОС */
@@ -186,8 +220,8 @@
     }
 
     .hybrid-hero {
-      border: none;
-      transition: background-color 0.2s ease;
+      border: 1px solid transparent;
+      transition: background-color 0.2s ease, border-color 0.25s ease;
     }
     :where(html.dark) .hybrid-hero {
       background: rgba(255, 255, 255, 0.075);
@@ -196,6 +230,14 @@
     :where(html.light) .hybrid-hero {
       background: rgba(255, 255, 255, 0.16);
       box-shadow: none;
+    }
+    :where(html.dark) .hybrid-hero.is-holiday-frost {
+      border-color: rgba(186, 230, 253, 0.28);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+    }
+    :where(html.light) .hybrid-hero.is-holiday-frost {
+      border-color: rgba(224, 242, 254, 0.48);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
     }
 
     .hybrid-bento-sky,
@@ -293,20 +335,59 @@
   <!-- АППАРАТНЫЙ ФОН ПРИЛОЖЕНИЯ (ВЫДЕЛЕННЫЙ GPU LAYER) -->
   <div id="app-bg"></div>
 
-  <!-- ХОЛСТ СЕЗОННОЙ АНИМАЦИИ ФОНА (ОТКЛЮЧЁН ПО УМОЛЧАНИЮ, ВКЛЮЧАЕТСЯ В НАСТРОЙКАХ) -->
-  <canvas id="autumn-leaves-canvas" class="fixed inset-0 pointer-events-none" style="z-index: 0; width: 100vw; height: 100vh; display: none;"></canvas>
+  <!-- АППАРАТНЫЙ ЗИМНИЙ СНЕГ НА ЧИСТОМ CSS (ОТКЛЮЧЁН ПО УМОЛЧАНИЮ, ВКЛЮЧАЕТСЯ В НАСТРОЙКАХ) -->
+  <div id="winter-snow-layer" aria-hidden="true">
+    <div class="winter-flake" style="width:4px;height:4px;--sx:4vw;--dx:14px;--d:12s;--dl:-2s;--a:0.45;"></div>
+    <div class="winter-flake" style="width:6px;height:6px;--sx:9vw;--dx:-16px;--d:15s;--dl:-9s;--a:0.62;"></div>
+    <div class="winter-flake" style="width:3px;height:3px;--sx:14vw;--dx:12px;--d:11s;--dl:-5s;--a:0.38;"></div>
+    <div class="winter-flake" style="width:5px;height:5px;--sx:19vw;--dx:-12px;--d:14s;--dl:-12s;--a:0.55;"></div>
+    <div class="winter-flake" style="width:4px;height:4px;--sx:24vw;--dx:18px;--d:13s;--dl:-4s;--a:0.42;"></div>
+    <div class="winter-flake" style="width:6px;height:6px;--sx:29vw;--dx:-14px;--d:16s;--dl:-7s;--a:0.58;"></div>
+    <div class="winter-flake" style="width:3px;height:3px;--sx:34vw;--dx:10px;--d:10s;--dl:-8s;--a:0.36;"></div>
+    <div class="winter-flake" style="width:5px;height:5px;--sx:39vw;--dx:-18px;--d:14s;--dl:-1s;--a:0.52;"></div>
+    <div class="winter-flake" style="width:4px;height:4px;--sx:44vw;--dx:15px;--d:13s;--dl:-11s;--a:0.48;"></div>
+    <div class="winter-flake" style="width:6px;height:6px;--sx:49vw;--dx:-15px;--d:17s;--dl:-6s;--a:0.60;"></div>
+    <div class="winter-flake" style="width:4px;height:4px;--sx:54vw;--dx:12px;--d:12s;--dl:-10s;--a:0.40;"></div>
+    <div class="winter-flake" style="width:5px;height:5px;--sx:59vw;--dx:-12px;--d:15s;--dl:-3s;--a:0.54;"></div>
+    <div class="winter-flake" style="width:3px;height:3px;--sx:64vw;--dx:16px;--d:11s;--dl:-7s;--a:0.35;"></div>
+    <div class="winter-flake" style="width:6px;height:6px;--sx:69vw;--dx:-16px;--d:16s;--dl:-14s;--a:0.56;"></div>
+    <div class="winter-flake" style="width:4px;height:4px;--sx:74vw;--dx:14px;--d:13s;--dl:-2s;--a:0.46;"></div>
+    <div class="winter-flake" style="width:5px;height:5px;--sx:79vw;--dx:-14px;--d:14s;--dl:-8s;--a:0.50;"></div>
+    <div class="winter-flake" style="width:3px;height:3px;--sx:84vw;--dx:11px;--d:10s;--dl:-4s;--a:0.34;"></div>
+    <div class="winter-flake" style="width:6px;height:6px;--sx:89vw;--dx:-18px;--d:15s;--dl:-12s;--a:0.58;"></div>
+    <div class="winter-flake" style="width:4px;height:4px;--sx:93vw;--dx:13px;--d:12s;--dl:-6s;--a:0.44;"></div>
+    <div class="winter-flake" style="width:5px;height:5px;--sx:96vw;--dx:-10px;--d:14s;--dl:-9s;--a:0.50;"></div>
+  </div>
 
   <!-- ======================================================== -->
   <!-- МИНИМАЛИСТИЧНАЯ ШАПКА И УЛЬТРА-ЧИСТЫЙ ВЕРХ               -->
   <!-- ======================================================== -->
-  <header class="mb-2.5">
+  <header class="mb-2.5 relative z-[1]">
     <div id="pwa-offline-banner" class="hidden mb-2 px-3 py-1.5 rounded-full bg-white/[0.16] text-white text-[11.5px] font-semibold flex items-center justify-center gap-2">
       <span class="w-2 h-2 rounded-full bg-amber-300 shrink-0"></span>
       <span>Оффлайн-режим • показаны сохранённые задания</span>
     </div>
-    <div class="flex items-center justify-between gap-2 mb-2.5 pt-0.5">
+    <div class="flex items-center justify-between gap-2 mb-2.5 pt-2">
       <div class="flex items-center gap-2.5 min-w-0">
-        <div id="header-avatar-slot" class="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center shadow-xs ring-2 ring-white/25 shrink-0"></div>
+        <div class="relative shrink-0">
+          <div id="header-avatar-slot" class="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center shadow-xs ring-2 ring-white/25"></div>
+          <!-- Новогодняя шапочка -->
+          <svg id="header-santa-hat" viewBox="0 0 56 44" aria-hidden="true" class="pointer-events-none select-none absolute -top-[17px] -left-[10px] w-[48px] h-[38px] -rotate-[20deg] z-10">
+            <defs>
+              <linearGradient id="santa-hat-grad" x1="12" y1="4" x2="44" y2="30" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#fb7185"/>
+                <stop offset="45%" stop-color="#e11d48"/>
+                <stop offset="100%" stop-color="#9f1239"/>
+              </linearGradient>
+            </defs>
+            <path d="M9.5,31 C10,24 13,20 15.5,18.5 C12.5,20.5 9,21.5 7,19.5 C4.8,17.3 6.2,11.5 11.5,8 C18,3.6 28.5,3.2 36.5,7.8 C43,11.5 46.2,20 46.8,31 Z" fill="url(#santa-hat-grad)"/>
+            <path d="M15.5,18.5 C19.5,16 24,15.2 28,16.8" fill="none" stroke="#881337" stroke-opacity="0.42" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M7,31.5 Q28,27 49,31.5 C51.5,32 51.5,37.8 48.5,38 Q28,34 7.5,38 C4.5,37.8 4.5,32 7,31.5 Z" fill="#cbd5e1"/>
+            <path d="M7,30.8 Q28,26.2 49,30.8 C51.5,31.3 51.5,36.8 48.5,37 Q28,33 7.5,37 C4.5,36.8 4.5,31.3 7,30.8 Z" fill="#ffffff"/>
+            <circle cx="6.8" cy="19.6" r="5.1" fill="#e2e8f0"/>
+            <circle cx="6.6" cy="18.8" r="4.7" fill="#ffffff"/>
+          </svg>
+        </div>
         <div class="min-w-0">
           <h1 id="user-greeting-name" class="text-[15.5px] sm:text-lg font-extrabold tracking-tight text-white truncate leading-tight">Ученик</h1>
           <p class="text-[11px] text-white/75 font-medium truncate leading-none mt-1 flex items-center gap-1">
@@ -345,7 +426,7 @@
   </header>
 
   <!-- ===== ВКЛАДКА 1: ЗАДАНИЯ (ПО УМОЛЧАНИЮ) ===== -->
-  <div id="app-view-tasks">
+  <div id="app-view-tasks" class="relative z-[1]">
     <!-- КОМПАКТНАЯ 2D-КАРТОЧКА ПРОГРЕССА -->
     <div id="hero-progress-card" class="hybrid-hero rounded-[20px] px-4 py-2.5 flex items-center justify-between gap-3 mb-2.5">
       <div class="flex-1 min-w-0">
@@ -359,10 +440,22 @@
 
       <div class="relative w-11 h-11 shrink-0 flex items-center justify-center">
         <svg viewBox="0 0 60 60" class="w-11 h-11 -rotate-90">
+          <defs>
+            <linearGradient id="hero-gold-ring-grad" x1="0" y1="0" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fef08a"/>
+              <stop offset="50%" stop-color="#facc15"/>
+              <stop offset="100%" stop-color="#f59e0b"/>
+            </linearGradient>
+          </defs>
           <circle cx="30" cy="30" r="26" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="5.5" />
           <circle id="hero-progress-ring" cx="30" cy="30" r="26" fill="none" stroke="#34d399" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="163.36" stroke-dashoffset="163.36" class="transition-all duration-700 ease-out" />
         </svg>
-        <span id="hero-percent-label" class="absolute font-mono font-extrabold text-[10.5px] text-white leading-none tabular-nums">0%</span>
+        <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+          <svg id="hero-holiday-star" viewBox="0 0 24 24" aria-hidden="true" class="hidden w-2.5 h-2.5 text-[#fde047] -mb-0.5 shrink-0" fill="currentColor">
+            <path d="M12 2l2.35 5.76 6.22.52-4.74 4.06 1.44 6.08L12 15.14l-5.27 3.28 1.44-6.08-4.74-4.06 6.22-.52L12 2z"/>
+          </svg>
+          <span id="hero-percent-label" class="font-mono font-extrabold text-[10.5px] text-white leading-none tabular-nums">0%</span>
+        </div>
       </div>
     </div>
 
@@ -473,7 +566,7 @@
   </nav>
 
   <!-- ===== ВКЛАДКА 2: РАСПИСАНИЕ ===== -->
-  <section id="schedule-modal" class="hidden pb-2">
+  <section id="schedule-modal" class="hidden pb-2 relative z-[1]">
     <div class="modal-sheet bg-white dark:bg-[#0e223b] text-slate-900 dark:text-white w-full rounded-[24px] p-0 shadow-lg flex flex-col overflow-hidden border border-white/15">
       <!-- Верхняя градиентная сцена со вкладками -->
       <div class="bg-gradient-to-b from-[#2d86d8] to-[#1e64ad] dark:from-[#164473] dark:to-[#0f2c4d] text-white px-5 pt-4 pb-3.5 shrink-0">
@@ -898,7 +991,7 @@
   </div>
 
   <!-- ===== ВКЛАДКА 4: ПРОФИЛЬ И НАСТРОЙКИ ===== -->
-  <section id="notif-modal" class="hidden pb-2">
+  <section id="notif-modal" class="hidden pb-2 relative z-[1]">
     <div class="modal-sheet bg-white dark:bg-[#102642] text-slate-900 dark:text-white w-full rounded-[24px] border border-white/15 shadow-lg flex flex-col overflow-hidden">
 
       <!-- Шапка профиля -->
@@ -1140,7 +1233,24 @@
         <div id="settings-pane-profile" class="hidden space-y-3">
           <!-- 1. Карточка ученика -->
           <div class="p-4 rounded-2xl bg-gradient-to-br from-[#2d86d8]/15 to-[#22c55e]/10 dark:from-[#2d86d8]/25 dark:to-[#1d4b63]/25 flex items-center gap-3.5">
-            <div id="settings-profile-avatar" class="w-12 h-12 rounded-full overflow-hidden shrink-0 flex items-center justify-center ring-2 ring-[#2077cf]/35 bg-[#2077cf]/15 text-[#2077cf]"></div>
+            <div class="relative shrink-0">
+              <div id="settings-profile-avatar" class="w-12 h-12 rounded-full overflow-hidden flex items-center justify-center ring-2 ring-[#2077cf]/35 bg-[#2077cf]/15 text-[#2077cf]"></div>
+              <svg id="settings-profile-santa-hat" viewBox="0 0 56 44" aria-hidden="true" class="pointer-events-none select-none absolute -top-[21px] -left-[12px] w-[62px] h-[49px] -rotate-[20deg] z-10">
+                <defs>
+                  <linearGradient id="santa-hat-grad-profile" x1="12" y1="4" x2="44" y2="30" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#fb7185"/>
+                    <stop offset="45%" stop-color="#e11d48"/>
+                    <stop offset="100%" stop-color="#9f1239"/>
+                  </linearGradient>
+                </defs>
+                <path d="M9.5,31 C10,24 13,20 15.5,18.5 C12.5,20.5 9,21.5 7,19.5 C4.8,17.3 6.2,11.5 11.5,8 C18,3.6 28.5,3.2 36.5,7.8 C43,11.5 46.2,20 46.8,31 Z" fill="url(#santa-hat-grad-profile)"/>
+                <path d="M15.5,18.5 C19.5,16 24,15.2 28,16.8" fill="none" stroke="#881337" stroke-opacity="0.42" stroke-width="1.6" stroke-linecap="round"/>
+                <path d="M7,31.5 Q28,27 49,31.5 C51.5,32 51.5,37.8 48.5,38 Q28,34 7.5,38 C4.5,37.8 4.5,32 7,31.5 Z" fill="#cbd5e1"/>
+                <path d="M7,30.8 Q28,26.2 49,30.8 C51.5,31.3 51.5,36.8 48.5,37 Q28,33 7.5,37 C4.5,36.8 4.5,31.3 7,30.8 Z" fill="#ffffff"/>
+                <circle cx="6.8" cy="19.6" r="5.1" fill="#e2e8f0"/>
+                <circle cx="6.6" cy="18.8" r="4.7" fill="#ffffff"/>
+              </svg>
+            </div>
             <div class="min-w-0 flex-1">
               <div class="flex items-center justify-between gap-2">
                 <h3 id="settings-profile-name" class="text-[15px] font-extrabold text-slate-900 dark:text-white truncate">Ученик</h3>
@@ -1195,6 +1305,23 @@
               </div>
             </div>
             <button id="settings-open-feedback-btn" type="button" onclick="openFeedbackModal();" class="px-3 py-1 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Написать</button>
+          </div>
+
+          <!-- 5. Установить приложение (скрывается только в standalone PWA) -->
+          <div id="settings-install-app-card" class="p-3 sm:p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 flex items-center justify-center shrink-0">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-[18px] h-[18px] sm:w-5 sm:h-5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </div>
+                <h4 class="text-xs font-extrabold text-slate-900 dark:text-white leading-tight">Установить приложение</h4>
+              </div>
+              <button type="button" id="settings-install-app-btn" onclick="triggerPwaInstall()" class="px-2.5 sm:px-3 py-1 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Установить</button>
+            </div>
+            <div id="settings-install-hint" class="hidden pt-2.5 border-t border-slate-200/60 dark:border-white/[0.08] space-y-2">
+              <p id="settings-install-hint-text" class="text-[11.5px] leading-snug text-slate-600 dark:text-sky-100/80"></p>
+              <button type="button" id="settings-open-browser-btn" onclick="openAppOriginInExternalBrowser()" class="hidden w-full py-2 px-3 rounded-xl bg-[#eef6ff] hover:bg-[#dfeefd] dark:bg-sky-500/[0.16] dark:hover:bg-sky-500/[0.24] text-[#145594] dark:text-sky-200 text-xs font-bold active:scale-[0.98] transition text-center">Открыть в браузере</button>
+            </div>
           </div>
 
           <!-- Админ-панель (видна только администраторам) -->
@@ -1257,7 +1384,7 @@
                 </div>
                 <div class="flex items-center justify-between">
                   <span class="text-slate-500 dark:text-sky-100/65">Версия</span>
-                  <span id="settings-app-version" class="font-mono font-bold text-[#2077cf] dark:text-sky-300">v1.0.27</span>
+                  <span id="settings-app-version" class="font-mono font-bold text-[#2077cf] dark:text-sky-300">v1.0.34</span>
                 </div>
                 <div class="flex items-center justify-between">
                   <span class="text-slate-500 dark:text-sky-100/65">Часовой пояс</span>
@@ -1566,7 +1693,7 @@
   </div>
 
   <!-- ===== ВКЛАДКА 3: ЛЕНТА ОБСУЖДЕНИЙ В СТИЛЕ TELEGRAM ===== -->
-  <section id="discussions-modal" class="hidden pb-2">
+  <section id="discussions-modal" class="hidden pb-2 relative z-[1]">
     <div class="modal-sheet bg-white dark:bg-[#0e223b] text-slate-900 dark:text-white w-full rounded-[24px] p-0 shadow-lg flex flex-col overflow-hidden border border-white/15">
       <div class="bg-gradient-to-b from-[#2d86d8] to-[#1e64ad] dark:from-[#164473] dark:to-[#0f2c4d] text-white px-5 pt-4 pb-3.5 shrink-0">
         <div class="flex items-center justify-between gap-2">
@@ -2043,6 +2170,11 @@
       }
 
       initContext() {
+        try {
+          if (navigator.audioSession && navigator.audioSession.type !== 'ambient') {
+            navigator.audioSession.type = 'ambient';
+          }
+        } catch (e) {}
         if (!this.ctx) {
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           if (AudioCtx) {
@@ -2289,9 +2421,6 @@
       // 4. Закрытие модального окна
       playClose() {
         this.suppressTapUntil = performance.now() + 160;
-        if (typeof resumeAutumnLeavesIfNeeded === 'function') {
-          requestAnimationFrame(resumeAutumnLeavesIfNeeded);
-        }
         this.runWhenReady((ctx, t) => {
           if (this.preset === 'click') {
             const b = this.getCachedSample(ctx, 'click_close', c => this.buildCleanClickSample(c, 740, 310, 0.018));
@@ -2346,7 +2475,35 @@
         });
       }
 
-      // 6. Удаление / отмена (мягкий приглушённый пузырёк вниз)
+      // 6. Тихий праздничный перезвон колокольчика при сдаче Д/З (0.27 сек, Web Audio API)
+      buildBellSample(ctx, freq, durSec) {
+        const sr = ctx.sampleRate;
+        const len = Math.max(128, Math.floor(sr * durSec));
+        const buf = ctx.createBuffer(1, len, sr);
+        const data = buf.getChannelData(0);
+        const attackLen = Math.max(10, Math.min(Math.floor(sr * 0.003), Math.floor(len * 0.2)));
+        const w = (2 * Math.PI * freq) / sr;
+        for (let i = 0; i < len; i++) {
+          const p = i / (len - 1);
+          const atk = i < attackLen ? 0.5 * (1 - Math.cos(Math.PI * i / attackLen)) : 1;
+          const env = Math.exp(-p * 4.8) * (1 - Math.pow(p, 4));
+          const tone = Math.sin(w * i) * 0.72 + Math.sin(w * 2.0 * i) * 0.22 * Math.exp(-p * 3.5) + Math.sin(w * 3.01 * i) * 0.06 * Math.exp(-p * 6.5);
+          data[i] = tone * atk * env * 0.65;
+        }
+        return buf;
+      }
+
+      playHolidayBell() {
+        this.suppressTapUntil = performance.now() + 220;
+        this.runWhenReady((ctx, t) => {
+          const b1 = this.getCachedSample(ctx, 'holiday_bell_1', c => this.buildBellSample(c, 1318.51, 0.16));
+          const b2 = this.getCachedSample(ctx, 'holiday_bell_2', c => this.buildBellSample(c, 1975.53, 0.19));
+          this.playSampleBuffer(ctx, t, b1, 0.42);
+          this.playSampleBuffer(ctx, t + 0.075, b2, 0.45);
+        });
+      }
+
+      // 7. Удаление / отмена (мягкий приглушённый пузырёк вниз)
       playDelete() {
         this.suppressTapUntil = performance.now() + 160;
         this.runWhenReady((ctx, t) => {
@@ -5004,7 +5161,8 @@
       const badge = document.getElementById('discussions-btn-badge');
       if (!badge) return;
       syncReadCommentsWithTasks(allTasks);
-      const unreadComments = (allTasks || []).reduce((acc, t) => acc + getUnreadCommentsForTask(t), 0);
+      const visibleChats = typeof getVisibleDiscussionTasks === 'function' ? getVisibleDiscussionTasks() : (allTasks || []);
+      const unreadComments = visibleChats.reduce((acc, t) => acc + getUnreadCommentsForTask(t), 0);
       if (unreadComments > 0) {
         badge.textContent = unreadComments > 99 ? '99+' : String(unreadComments);
         badge.classList.remove('hidden');
@@ -5082,14 +5240,29 @@
       const bar = document.getElementById('hero-progress-bar');
       if (bar) bar.style.width = `${percent}%`;
 
+      const holidayActive = typeof isNewYearHolidaySeason === 'function' ? isNewYearHolidaySeason() : false;
+      const isHolidayComplete = holidayActive && percent === 100;
+
+      const heroCard = document.getElementById('hero-progress-card');
+      if (heroCard) heroCard.classList.toggle('is-holiday-frost', holidayActive);
+
       const ring = document.getElementById('hero-progress-ring');
       if (ring) {
         const circumference = 163.36;
         ring.style.strokeDashoffset = `${circumference * (1 - percent / 100)}`;
+        ring.setAttribute('stroke', isHolidayComplete ? 'url(#hero-gold-ring-grad)' : '#34d399');
       }
 
+      const holidayStar = document.getElementById('hero-holiday-star');
+      if (holidayStar) holidayStar.classList.toggle('hidden', !isHolidayComplete);
+
       const percentLabel = document.getElementById('hero-percent-label');
-      if (percentLabel) percentLabel.innerText = `${percent}%`;
+      if (percentLabel) {
+        percentLabel.innerText = `${percent}%`;
+        percentLabel.className = isHolidayComplete
+          ? 'font-mono font-extrabold text-[9.5px] text-[#fef08a] leading-none tabular-nums'
+          : 'font-mono font-extrabold text-[10.5px] text-white leading-none tabular-nums';
+      }
 
       const statText = document.getElementById('hero-stat-text');
       if (statText) {
@@ -5856,7 +6029,11 @@
     }
 
     async function markDone(taskId, btn) {
-      soundFx.playSuccess();
+      if (typeof isNewYearHolidaySeason === 'function' && isNewYearHolidaySeason()) {
+        soundFx.playHolidayBell();
+      } else {
+        soundFx.playSuccess();
+      }
       if (btn) {
         btn.className = 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500 text-white border border-emerald-500 text-xs font-semibold shadow-sm ml-auto transition';
         btn.innerHTML = `<span class="w-3.5 h-3.5 text-white">${ICONS.check}</span><span>Сдано! ✨</span>`;
@@ -6652,7 +6829,6 @@
     // 💬 ОБСУЖДЕНИЕ И КОММЕНТАРИИ К Д/З (TASK COMMENTS SYSTEM)
     // ========================================================
     let activeCommentTaskId = null;
-    let discussionsArchiveExpanded = false;
     let pendingDeepLinkChatTaskId = 0;
 
     function _consumePendingDeepLinkChat() {
@@ -6674,10 +6850,19 @@
       switchAppTab('tasks');
     }
 
-    function toggleDiscussionsArchive() {
-      discussionsArchiveExpanded = !discussionsArchiveExpanded;
-      soundFx.playTab?.();
-      renderDiscussionsModalList();
+    function isTaskDiscussionVisible(t, yesterdayStr = getISODate(-1)) {
+      if (!t || (Number(t.comments_count) || 0) <= 0) return false;
+      const due = String(t.due_date || '').trim().slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(due)) {
+        return due >= yesterdayStr;
+      }
+      return !t.completed;
+    }
+
+    function getVisibleDiscussionTasks() {
+      const list = Array.isArray(allTasks) ? allTasks : [];
+      const yesterdayStr = getISODate(-1);
+      return list.filter((t) => isTaskDiscussionVisible(t, yesterdayStr));
     }
 
     function parseCommentDate(ts) {
@@ -6714,7 +6899,7 @@
       return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
     }
 
-    function _renderDiscussionRowHtml(t, archived = false) {
+    function _renderDiscussionRowHtml(t) {
       const cnt = Number(t.comments_count) || 0;
       const unread = getUnreadCommentsForTask(t);
       const style = subjectStyles[t.subject] || {};
@@ -6745,9 +6930,8 @@
         ? `<span class="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#2077cf] text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 tabular-nums">${unread}</span>`
         : '';
 
-      const rowOpacity = archived ? 'opacity-75' : '';
       return `
-        <div onclick="openCommentsDrawer(${t.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCommentsDrawer(${t.id});}" role="button" tabindex="0" class="px-4 sm:px-5 py-3 hover:bg-[#f4f7fc] active:bg-[#eaf2fc] dark:hover:bg-white/[0.04] dark:active:bg-white/[0.08] cursor-pointer transition select-none ${rowOpacity}">
+        <div onclick="openCommentsDrawer(${t.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCommentsDrawer(${t.id});}" role="button" tabindex="0" class="px-4 sm:px-5 py-3 hover:bg-[#f4f7fc] active:bg-[#eaf2fc] dark:hover:bg-white/[0.04] dark:active:bg-white/[0.08] cursor-pointer transition select-none">
           <div class="flex items-center justify-between gap-2.5 min-w-0">
             <div class="flex items-center gap-1.5 flex-1 min-w-0">
               <span class="w-2 h-2 rounded-full ${dotClass} shrink-0"></span>
@@ -6768,7 +6952,6 @@
       const container = document.getElementById('discussions-list-container');
       if (!container) return;
 
-      const list = Array.isArray(allTasks) ? allTasks : [];
       const getLastMsgSortKey = (task) => {
         const lc = task?.last_comment;
         if (!lc) return { ts: 0, id: 0 };
@@ -6788,11 +6971,9 @@
         return (b.due_date || '').localeCompare(a.due_date || '');
       };
 
-      const discussed = list.filter(t => (Number(t.comments_count) || 0) > 0);
-      const activeChats = discussed.filter(t => !t.completed).sort(sortByLatestMessage);
-      const archivedChats = discussed.filter(t => Boolean(t.completed)).sort(sortByLatestMessage);
+      const items = getVisibleDiscussionTasks().sort(sortByLatestMessage);
 
-      if (!activeChats.length && !archivedChats.length) {
+      if (!items.length) {
         container.innerHTML = `
           <div class="py-14 px-6 text-center text-[13px] leading-relaxed text-slate-400 dark:text-sky-100/55">
             Пока нет обсуждений — нажми на иконку чата у любого задания
@@ -6801,30 +6982,7 @@
         return;
       }
 
-      const chunks = [];
-      if (activeChats.length) {
-        chunks.push(activeChats.map(t => _renderDiscussionRowHtml(t, false)).join(''));
-      } else {
-        chunks.push(`
-          <div class="py-8 px-6 text-center text-[13px] text-slate-400 dark:text-sky-100/55">
-            Активных обсуждений нет
-          </div>
-        `);
-      }
-
-      if (archivedChats.length > 0) {
-        chunks.push(`
-          <div id="discussions-archive-toggle" onclick="toggleDiscussionsArchive()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleDiscussionsArchive();}" role="button" tabindex="0" aria-expanded="${discussionsArchiveExpanded ? 'true' : 'false'}" class="px-4 sm:px-5 py-3 flex items-center justify-between gap-2 text-[13px] font-medium text-slate-500 dark:text-sky-100/65 hover:bg-[#f4f7fc] active:bg-[#eaf2fc] dark:hover:bg-white/[0.04] cursor-pointer select-none transition">
-            <span>Архив (${archivedChats.length})</span>
-            <span class="text-base leading-none text-slate-400 dark:text-sky-100/45 transition-transform ${discussionsArchiveExpanded ? 'rotate-90' : ''}" aria-hidden="true">›</span>
-          </div>
-        `);
-        if (discussionsArchiveExpanded) {
-          chunks.push(archivedChats.map(t => _renderDiscussionRowHtml(t, true)).join(''));
-        }
-      }
-
-      container.innerHTML = chunks.join('');
+      container.innerHTML = items.map(t => _renderDiscussionRowHtml(t)).join('');
     }
 
     let commentsLoading = false;
@@ -9954,312 +10112,57 @@
     }
 
     // ========================================================
-    // ❄️ СЕЗОННАЯ АНИМАЦИЯ ФОНА (АВТО ПО МЕСЯЦУ, ВЫКЛ. ПО УМОЛЧАНИЮ)
+    // ❄️ СЕЗОННОЕ НОВОГОДНЕЕ ОФОРМЛЕНИЕ (1 ДЕК — 15 ЯНВ) И СНЕГ
     // ========================================================
-    let autumnLeavesRunning = false;
-    let autumnLeavesAnimId = null;
-    let autumnListenersBound = false;
-    let autumnResizeFn = null;
-    let autumnRenderFn = null;
-    let autumnSpritesCache = null;
-    let autumnSpritesSeason = '';
-    let autumnLastNow = 0;
-    let autumnIsFastScrolling = false;
-    let autumnScrollTimer = null;
-
-    function getCurrentAmbientSeason() {
-      return 'winter';
+    function isNewYearHolidaySeason(d = new Date()) {
+      const month = d.getMonth(); // 0 = янв, 11 = дек
+      const day = d.getDate();
+      return month === 11 || (month === 0 && day <= 15);
     }
 
-    function getAutumnLeafSprites(season = 'winter') {
-      if (autumnSpritesCache && autumnSpritesSeason === 'winter') return autumnSpritesCache;
+    function applySeasonalHolidayUI(refDate = new Date()) {
+      const holiday = isNewYearHolidaySeason(refDate);
+      const hdrHat = document.getElementById('header-santa-hat');
+      if (hdrHat) hdrHat.classList.toggle('hidden', !holiday);
 
-      function createSnowOrbCanvas(softMode) {
-        const c = document.createElement('canvas');
-        c.width = 48;
-        c.height = 48;
-        const cx = c.getContext('2d');
-        const grad = cx.createRadialGradient(24, 24, 2, 24, 24, 18);
-        grad.addColorStop(0, softMode ? 'rgba(240, 249, 255, 0.72)' : 'rgba(255, 255, 255, 0.90)');
-        grad.addColorStop(0.45, softMode ? 'rgba(186, 230, 253, 0.30)' : 'rgba(224, 242, 254, 0.48)');
-        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        cx.fillStyle = grad;
-        cx.beginPath();
-        cx.arc(24, 24, 18, 0, Math.PI * 2);
-        cx.fill();
-        return c;
-      }
+      const profHat = document.getElementById('settings-profile-santa-hat');
+      if (profHat) profHat.classList.toggle('hidden', !holiday);
 
-      function createSnowCrystalCanvas(tintColor, softMode) {
-        const c = document.createElement('canvas');
-        c.width = 48;
-        c.height = 48;
-        const cx = c.getContext('2d');
-        cx.translate(24, 24);
-        if (softMode) cx.globalAlpha = 0.65;
-        cx.strokeStyle = tintColor;
-        cx.lineCap = 'round';
-        cx.lineWidth = 2;
-        for (let i = 0; i < 6; i++) {
-          cx.save();
-          cx.rotate((Math.PI / 3) * i);
-          cx.beginPath();
-          cx.moveTo(0, 0);
-          cx.lineTo(0, -16);
-          cx.moveTo(0, -9);
-          cx.lineTo(-4.5, -13);
-          cx.moveTo(0, -9);
-          cx.lineTo(4.5, -13);
-          cx.stroke();
-          cx.restore();
-        }
-        cx.fillStyle = '#ffffff';
-        cx.beginPath();
-        cx.arc(0, 0, 2.2, 0, Math.PI * 2);
-        cx.fill();
-        return c;
-      }
-
-      autumnSpritesSeason = 'winter';
-      autumnSpritesCache = [
-        createSnowOrbCanvas(false),
-        createSnowOrbCanvas(true),
-        createSnowOrbCanvas(true),
-        createSnowCrystalCanvas('rgba(255, 255, 255, 0.88)', false),
-        createSnowCrystalCanvas('rgba(186, 230, 253, 0.82)', true),
-      ];
-      return autumnSpritesCache;
+      const heroCard = document.getElementById('hero-progress-card');
+      if (heroCard) heroCard.classList.toggle('is-holiday-frost', holiday);
+      return holiday;
     }
 
-    function hasCoveringOverlayForLeaves() {
-      const photo = document.getElementById('photo-modal');
-      if (photo && !photo.classList.contains('hidden')) return true;
-      const camera = document.getElementById('camera-modal');
-      if (camera && !camera.classList.contains('hidden')) return true;
-      if (window.innerWidth < 640) {
-        const modals = document.querySelectorAll('[id$="-modal"]:not(.hidden)');
-        if (modals.length > 0) return true;
-      }
-      return false;
-    }
-
-    function stopAutumnLeavesLoop() {
-      autumnLeavesRunning = false;
-      if (autumnLeavesAnimId) {
-        cancelAnimationFrame(autumnLeavesAnimId);
-        autumnLeavesAnimId = null;
-      }
-    }
-
-    function resumeAutumnLeavesIfNeeded() {
-      if (
-        !autumnLeavesRunning &&
-        localStorage.getItem('hw_enable_ambient_bg') === 'true' &&
-        !document.hidden &&
-        !hasCoveringOverlayForLeaves() &&
-        autumnRenderFn
-      ) {
-        autumnLastNow = performance.now();
-        autumnLeavesRunning = true;
-        autumnLeavesAnimId = requestAnimationFrame(autumnRenderFn);
-      }
-    }
-
-    function initAutumnLeavesEngine() {
-      const canvas = document.getElementById('autumn-leaves-canvas');
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true }) || canvas.getContext('2d', { alpha: true });
-      if (!ctx) return;
-
-      // Сбрасываем старый ключ hw_enable_leaves, чтобы фон гарантированно начинал с OFF
+    function initWinterSnowSetting(refDate = new Date()) {
       try { localStorage.removeItem('hw_enable_leaves'); } catch (e) {}
-      const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const userEnabled = localStorage.getItem('hw_enable_ambient_bg') === 'true';
+      try { localStorage.removeItem('hw_enable_ambient_bg'); } catch (e) {}
+      const holiday = applySeasonalHolidayUI(refDate);
+      const enabled = holiday
+        ? (localStorage.getItem('hw_holiday_snow_optout') !== '1')
+        : (localStorage.getItem('hw_offseason_snow') === 'true');
 
       const toggleInput = document.getElementById('leaves-toggle');
-      if (toggleInput) {
-        toggleInput.checked = userEnabled && !prefersReduced;
-      }
+      if (toggleInput) toggleInput.checked = enabled;
 
-      if (!userEnabled || prefersReduced) {
-        stopAutumnLeavesLoop();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        canvas.style.display = 'none';
-        return;
-      }
-
-      canvas.style.display = 'block';
-      stopAutumnLeavesLoop();
-
-      let width = 0;
-      let height = 0;
-      let bufW = 0;
-      let bufH = 0;
-      let dpr = 1;
-
-      function resize() {
-        const nextW = window.innerWidth;
-        const nextH = window.innerHeight;
-        const nextDpr = (nextW >= 768) ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.25);
-        if (Math.abs(nextW - width) <= 1 && Math.abs(nextH - height) <= 1 && nextDpr === dpr && bufW > 0) {
-          return;
-        }
-        width = nextW;
-        height = nextH;
-        dpr = nextDpr;
-        bufW = Math.floor(width * dpr);
-        bufH = Math.floor(height * dpr);
-        canvas.width = bufW;
-        canvas.height = bufH;
-        canvas.style.width = width + 'px';
-        canvas.style.height = height + 'px';
-      }
-      autumnResizeFn = resize;
-      resize();
-
-      const season = getCurrentAmbientSeason();
-      const isSnow = true;
-      const sprites = getAutumnLeafSprites(season);
-      const cores = navigator.hardwareConcurrency || 4;
-      const saveData = Boolean(navigator.connection?.saveData);
-      const isCompact = width < 640;
-      const baseCount = saveData ? 12 : (cores <= 4 ? (isCompact ? 16 : 22) : (isCompact ? 20 : 28));
-      const minFrameMs = saveData ? 32 : (cores <= 4 ? 22 : 18);
-      const particles = [];
-
-      function spawnParticle(p, initial) {
-        p.baseX = Math.random() * width;
-        p.y = initial ? Math.random() * height : -28 - Math.random() * 20;
-        p.size = 10 + Math.random() * 14;
-        p.halfSize = p.size * 0.5;
-        p.speedY = 0.36 + Math.random() * 0.52;
-        p.swayAmp = 10 + Math.random() * 18;
-        p.swaySpeed = 0.010 + Math.random() * 0.012;
-        p.swayPhase = Math.random() * 6.283185;
-        p.rot = Math.random() * 6.283185;
-        p.rotSpeed = (Math.random() - 0.5) * 0.01;
-        p.rotY = Math.random() * 6.283185;
-        p.rotYSpeed = 0.018 + Math.random() * 0.022;
-        p.opacity = 0.24 + Math.random() * 0.38;
-        p.spriteIdx = Math.floor(Math.random() * sprites.length);
-      }
-
-      for (let i = 0; i < baseCount; i++) {
-        const p = {};
-        spawnParticle(p, true);
-        particles.push(p);
-      }
-
-      function render(now) {
-        if (!autumnLeavesRunning) return;
-
-        if (document.hidden || hasCoveringOverlayForLeaves()) {
-          stopAutumnLeavesLoop();
-          return;
-        }
-
-        autumnLeavesAnimId = requestAnimationFrame(render);
-
-        if (autumnIsFastScrolling) {
-          autumnLastNow = now;
-          return;
-        }
-
-        const elapsed = now - autumnLastNow;
-        if (elapsed < minFrameMs) return;
-
-        const delta = Math.min(elapsed / 16.67, 2.5);
-        autumnLastNow = now;
-
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, bufW, bufH);
-
-        for (let i = 0; i < particles.length; i++) {
-          const p = particles[i];
-          p.y += p.speedY * delta;
-          p.swayPhase += p.swaySpeed * delta;
-          p.rot += p.rotSpeed * delta;
-          p.rotY += p.rotYSpeed * delta;
-
-          const currentX = p.baseX + Math.sin(p.swayPhase) * p.swayAmp;
-          if (p.y > height + 36 || currentX < -44 || currentX > width + 44) {
-            spawnParticle(p, false);
-            continue;
-          }
-
-          const cosR = Math.cos(p.rot);
-          const sinR = Math.sin(p.rot);
-          const flipX = isSnow ? 1 : Math.cos(p.rotY);
-
-          ctx.setTransform(
-            cosR * flipX * dpr,
-            sinR * flipX * dpr,
-            -sinR * dpr,
-            cosR * dpr,
-            currentX * dpr,
-            p.y * dpr
-          );
-          ctx.globalAlpha = isSnow ? (p.opacity * (0.82 + 0.18 * Math.sin(p.rotY))) : p.opacity;
-          ctx.drawImage(sprites[p.spriteIdx], -p.halfSize, -p.halfSize, p.size, p.size);
-        }
-        ctx.globalAlpha = 1;
-      }
-
-      autumnRenderFn = render;
-      autumnLastNow = performance.now();
-      if (!document.hidden && !hasCoveringOverlayForLeaves()) {
-        autumnLeavesRunning = true;
-        autumnLeavesAnimId = requestAnimationFrame(render);
-      }
-
-      if (!autumnListenersBound) {
-        autumnListenersBound = true;
-        window.addEventListener('scroll', () => {
-          autumnIsFastScrolling = true;
-          clearTimeout(autumnScrollTimer);
-          autumnScrollTimer = setTimeout(() => {
-            autumnIsFastScrolling = false;
-          }, 95);
-        }, { passive: true });
-
-        document.addEventListener('visibilitychange', () => {
-          if (document.hidden) {
-            stopAutumnLeavesLoop();
-          } else {
-            resumeAutumnLeavesIfNeeded();
-          }
-        });
-
-        let resizeTimeout;
-        window.addEventListener('resize', () => {
-          clearTimeout(resizeTimeout);
-          resizeTimeout = setTimeout(() => autumnResizeFn && autumnResizeFn(), 160);
-        }, { passive: true });
-      }
+      const layer = document.getElementById('winter-snow-layer');
+      if (layer) layer.classList.toggle('is-active', enabled);
     }
 
     function toggleAutumnLeavesSetting() {
       const toggle = document.getElementById('leaves-toggle');
-      const canvas = document.getElementById('autumn-leaves-canvas');
-      if (!toggle || !canvas) return;
+      const layer = document.getElementById('winter-snow-layer');
+      if (!toggle || !layer) return;
 
-      const enabled = toggle.checked;
-      if (enabled) {
-        localStorage.setItem('hw_enable_ambient_bg', 'true');
-        if (!autumnLeavesRunning) {
-          initAutumnLeavesEngine();
-        }
+      const holiday = isNewYearHolidaySeason();
+      const enabled = Boolean(toggle.checked);
+      if (holiday) {
+        if (enabled) localStorage.removeItem('hw_holiday_snow_optout');
+        else localStorage.setItem('hw_holiday_snow_optout', '1');
       } else {
-        localStorage.removeItem('hw_enable_ambient_bg');
-        stopAutumnLeavesLoop();
-        const cx = canvas.getContext('2d');
-        if (cx) {
-          cx.setTransform(1, 0, 0, 1, 0, 0);
-          cx.clearRect(0, 0, canvas.width, canvas.height);
-        }
-        canvas.style.display = 'none';
+        if (enabled) localStorage.setItem('hw_offseason_snow', 'true');
+        else localStorage.removeItem('hw_offseason_snow');
       }
+      layer.classList.toggle('is-active', enabled);
       if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
     }
 
@@ -10267,6 +10170,7 @@
     // PWA: SERVICE WORKER, ОФФЛАЙН-ИНДИКАТОР, УСТАНОВКА И ЯРЛЫКИ
     // ========================================================
     let deferredPwaPrompt = null;
+    let _tgHomeScreenFailedBound = false;
 
     function isPwaStandalone() {
       return Boolean(
@@ -10296,51 +10200,93 @@
       updatePwaInstallUI();
     }
 
-    function isIosSafariBrowser() {
-      const ua = navigator.userAgent || '';
-      return /iphone|ipad|ipod/i.test(ua) && !window.MSStream && !isInTelegramMiniApp();
-    }
-
     function updatePwaInstallUI() {
+      const standalone = isPwaStandalone();
       const headerBtn = document.getElementById('pwa-install-header-btn');
-      if (!headerBtn) return;
-      if (isInTelegramMiniApp() || isPwaInstalled()) {
-        headerBtn.classList.add('hidden');
-      } else {
-        headerBtn.classList.remove('hidden');
+      if (headerBtn) {
+        if (isInTelegramMiniApp() || standalone || isPwaInstalled()) {
+          headerBtn.classList.add('hidden');
+        } else {
+          headerBtn.classList.remove('hidden');
+        }
+      }
+      const profileCard = document.getElementById('settings-install-app-card');
+      if (profileCard) {
+        profileCard.classList.toggle('hidden', standalone);
       }
     }
 
-    function openPwaInExternalBrowser() {
-      const targetParams = new URLSearchParams({ open_install: '1' });
-      if (userId > 0 && Number(userId) !== 12345) {
-        targetParams.set('tg_uid', String(userId));
-        if (userName && userName !== 'Ученик') targetParams.set('tg_name', userName);
-        if (userNick && userNick !== '@ученик_10а') targetParams.set('tg_nick', userNick);
-      }
-      const targetUrl = `${window.location.origin}/?${targetParams.toString()}`;
-      if (tg?.openLink) {
-        tg.openLink(targetUrl);
+    function openAppOriginInExternalBrowser() {
+      const targetUrl = window.location.origin;
+      if (window.Telegram?.WebApp?.openLink) {
+        window.Telegram.WebApp.openLink(targetUrl);
         return;
       }
-      navigator.clipboard?.writeText?.(targetUrl).then(() => {
-        showToast('Ссылка скопирована — откройте её в Chrome или Safari', 'info');
-      }).catch(() => {
-        window.open(targetUrl, '_blank');
-      });
+      try {
+        window.open(targetUrl, '_blank', 'noopener');
+      } catch (e) {
+        navigator.clipboard?.writeText?.(targetUrl).then(() => {
+          showToast('Ссылка скопирована — откройте её в Chrome или Safari', 'info');
+        }).catch(() => {});
+      }
+    }
+
+    function _bindTgHomeScreenFallback() {
+      if (_tgHomeScreenFailedBound) return;
+      const tgApp = window.Telegram?.WebApp;
+      if (typeof tgApp?.onEvent === 'function') {
+        _tgHomeScreenFailedBound = true;
+        tgApp.onEvent('homeScreenFailed', () => {
+          showProfileInstallHint('telegram');
+        });
+      }
+    }
+
+    function showProfileInstallHint(mode = (isInTelegramMiniApp() ? 'telegram' : 'browser')) {
+      const hintBox = document.getElementById('settings-install-hint');
+      const hintText = document.getElementById('settings-install-hint-text');
+      const extBtn = document.getElementById('settings-open-browser-btn');
+      const card = document.getElementById('settings-install-app-card');
+      if (!hintBox || !hintText) return;
+
+      if (mode === 'telegram') {
+        hintText.textContent = 'Откройте в Chrome/Safari и нажмите «Установить приложение» или «На экран Домой»';
+        if (extBtn) extBtn.classList.remove('hidden');
+      } else {
+        hintText.textContent = 'Нажмите «Поделиться» → «На экран Домой» (iOS) или меню (⋮) → «Установить приложение» (Android/ПК)';
+        if (extBtn) extBtn.classList.add('hidden');
+      }
+      hintBox.classList.remove('hidden');
+      try { card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
     }
 
     async function triggerPwaInstall() {
       soundFx?.playTap();
-      if (isInTelegramMiniApp()) {
-        openPwaInExternalBrowser();
-        return;
-      }
-      if (isPwaInstalled()) {
+      triggerHaptic?.('light');
+      if (isPwaStandalone()) {
         updatePwaInstallUI();
         showToast('Приложение уже установлено', 'success');
         return;
       }
+
+      if (isInTelegramMiniApp()) {
+        const tgApp = window.Telegram?.WebApp;
+        _bindTgHomeScreenFallback();
+        if (typeof tgApp?.addToHomeScreen === 'function') {
+          const tgPlat = String(tgApp.platform || '').toLowerCase();
+          const isDesktopOrWebTg = ['tdesktop', 'macos', 'web', 'weba', 'webk'].includes(tgPlat);
+          const verSupported = typeof tgApp.isVersionAtLeast === 'function' ? tgApp.isVersionAtLeast('8.0') : true;
+          if (!isDesktopOrWebTg && verSupported) {
+            try {
+              tgApp.addToHomeScreen();
+              return;
+            } catch (e) {}
+          }
+        }
+        showProfileInstallHint('telegram');
+        return;
+      }
+
       if (deferredPwaPrompt) {
         deferredPwaPrompt.prompt();
         try {
@@ -10355,14 +10301,11 @@
         updatePwaInstallUI();
         return;
       }
-      if (typeof openNotifModal === 'function') {
+
+      if (typeof openNotifModal === 'function' && (typeof activeAppTab === 'undefined' || activeAppTab !== 'profile')) {
         openNotifModal('profile');
       }
-      if (isIosSafariBrowser()) {
-        showToast('В Safari: «Поделиться» → «На экран Домой»', 'info');
-      } else {
-        showToast('Меню браузера (⋮ / значок в адресной строке) → «Установить приложение»', 'info');
-      }
+      showProfileInstallHint('browser');
     }
 
     function syncOfflineBanner() {
@@ -10536,7 +10479,7 @@
       } catch (e) {}
     }
 
-    const CLIENT_APP_VERSION = 'v1.0.27';
+    const CLIENT_APP_VERSION = 'v1.0.34';
 
     function registerPwaServiceWorker() {
       if (!('serviceWorker' in navigator)) {
@@ -11839,6 +11782,8 @@
     }
 
     // Безопасный старт: все модули и расписание уже инициализированы
+    applySeasonalHolidayUI();
+    initWinterSnowSetting();
     updateClassContextUI();
     if (userAuthenticated && userVerified && userId > 0) {
       hideAuthGate();
@@ -11877,7 +11822,6 @@
     }, 30000);
 
     const runPostPaintTasks = () => {
-      initAutumnLeavesEngine();
       if (userAuthenticated && userVerified && userId > 0) {
         loadLeaderboard();
         initAnalyticsTracker();
