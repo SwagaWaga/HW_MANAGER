@@ -391,7 +391,7 @@
         <div class="min-w-0">
           <h1 id="user-greeting-name" class="text-[15.5px] sm:text-lg font-extrabold tracking-tight text-white truncate leading-tight">Ученик</h1>
           <p class="text-[11px] text-white/75 font-medium truncate leading-none mt-1 flex items-center gap-1">
-            <span id="header-class-label">10-А</span>
+            <span id="header-class-label">—</span>
             <select id="admin-class-select" onchange="onAdminClassSwitch(this.value)" title="Переключить класс (Админ)" class="hidden bg-white/15 hover:bg-white/25 text-white text-[10.5px] font-bold rounded-full px-2 py-0.5 border border-white/20 outline-none cursor-pointer"></select>
             <span>·</span>
             <span id="school-date"></span>
@@ -575,7 +575,12 @@
             <h2 id="schedule-modal-title" class="text-[17px] font-extrabold tracking-tight text-white truncate">Расписание</h2>
             <p class="hidden text-[11px] text-white/75 truncate mt-0.5" id="schedule-subtitle"></p>
           </div>
-          <span class="hidden" id="schedule-quick-summary">Уроки</span>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" id="schedule-edit-open-btn" onclick="openScheduleEditorModal()" class="hidden px-3 py-1.5 rounded-full bg-white/[0.18] hover:bg-white/[0.28] text-white text-[11px] font-bold flex items-center gap-1 active:scale-95 transition">
+              <span>✏️ Редактор</span>
+            </button>
+            <span class="hidden" id="schedule-quick-summary">Уроки</span>
+          </div>
         </div>
 
         <!-- Сегментированная панель вкладок -->
@@ -588,6 +593,7 @@
           <button onclick="setScheduleView(2)" id="sch-tab-2" class="py-1.5 px-2.5 rounded-full text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 shrink-0">Ср</button>
           <button onclick="setScheduleView(3)" id="sch-tab-3" class="py-1.5 px-2.5 rounded-full text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 shrink-0">Чт</button>
           <button onclick="setScheduleView(4)" id="sch-tab-4" class="py-1.5 px-2.5 rounded-full text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 shrink-0">Пт</button>
+          <button onclick="setScheduleView(5)" id="sch-tab-5" class="hidden py-1.5 px-2.5 rounded-full text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 shrink-0">Сб</button>
           <button onclick="setScheduleView('grid')" id="sch-tab-grid" class="py-1.5 px-3 rounded-full text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 shrink-0">
             <span>Неделя</span>
           </button>
@@ -607,8 +613,9 @@
           <div id="schedule-photo-view" class="hidden flex-col">
             <div class="relative rounded-2xl overflow-hidden bg-[#f4f7fc] dark:bg-white/[0.06] group cursor-pointer" onclick="openSchedulePhotoFullscreen()">
               <img
-                src="/static/schedule_10a.webp"
-                alt="Оригинальное расписание 10-А"
+                id="schedule-photo-img"
+                src=""
+                alt="Бланк расписания"
                 class="w-full h-auto object-contain rounded-2xl active:scale-[0.99] transition"
               />
               <div class="absolute bottom-3 right-3 bg-slate-950/75 text-white px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 shadow-md">
@@ -617,7 +624,7 @@
               </div>
             </div>
             <div class="flex items-center justify-between mt-3 px-1 text-slate-500 dark:text-sky-100/70 text-xs">
-              <span id="schedule-photo-caption">Оригинал · 10-А</span>
+              <span id="schedule-photo-caption">Бланк расписания</span>
               <button onclick="openSchedulePhotoFullscreen()" class="px-3.5 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-xs shadow-xs active:scale-95 transition flex items-center gap-1.5">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-3.5 h-3.5"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
                 <span>На весь экран</span>
@@ -688,6 +695,88 @@
     </div>
   </div>
 
+  <!-- ===== МОДАЛЬНОЕ ОКНО РЕДАКТОРА РАСПИСАНИЯ (СТАРОСТА КЛАССА / АДМИН) ===== -->
+  <div id="schedule-editor-modal" class="fixed inset-0 bg-[#0b1b30]/80 hidden items-end sm:items-center justify-center p-0 sm:p-4" style="z-index: 92;" onclick="if(event.target===this)closeScheduleEditorModal()">
+    <div class="modal-sheet bg-white dark:bg-[#0e223b] text-slate-900 dark:text-white w-full max-w-lg rounded-t-[28px] sm:rounded-[28px] p-0 shadow-2xl max-h-[92vh] flex flex-col overflow-hidden border-0">
+      <div class="bg-gradient-to-b from-[#2d86d8] to-[#1e64ad] dark:from-[#164473] dark:to-[#0f2c4d] text-white px-5 pt-3 sm:pt-4 pb-3 shrink-0">
+        <div class="w-10 h-1 rounded-full bg-white/30 mx-auto mb-2.5 sm:hidden"></div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h2 class="text-[16.5px] font-extrabold tracking-tight text-white truncate">Редактор расписания</h2>
+            <p id="sched-edit-class-subtitle" class="text-[11px] text-white/75 truncate mt-0.5">Класс</p>
+          </div>
+          <button type="button" onclick="closeScheduleEditorModal()" class="w-8 h-8 rounded-full bg-white/[0.16] hover:bg-white/[0.26] text-white flex items-center justify-center text-sm font-bold active:scale-90 transition shrink-0" title="Закрыть">✕</button>
+        </div>
+        <div class="grid grid-cols-6 gap-1 p-1 mt-3 bg-white/[0.16] dark:bg-white/[0.10] rounded-full select-none" id="sched-edit-day-tabs">
+          <button type="button" id="sched-ed-tab-0" onclick="setScheduleEditorDay(0)" class="py-1.5 rounded-full text-xs font-bold bg-white text-[#145594] transition active:scale-95">Пн</button>
+          <button type="button" id="sched-ed-tab-1" onclick="setScheduleEditorDay(1)" class="py-1.5 rounded-full text-xs font-semibold text-white/85 transition active:scale-95">Вт</button>
+          <button type="button" id="sched-ed-tab-2" onclick="setScheduleEditorDay(2)" class="py-1.5 rounded-full text-xs font-semibold text-white/85 transition active:scale-95">Ср</button>
+          <button type="button" id="sched-ed-tab-3" onclick="setScheduleEditorDay(3)" class="py-1.5 rounded-full text-xs font-semibold text-white/85 transition active:scale-95">Чт</button>
+          <button type="button" id="sched-ed-tab-4" onclick="setScheduleEditorDay(4)" class="py-1.5 rounded-full text-xs font-semibold text-white/85 transition active:scale-95">Пт</button>
+          <button type="button" id="sched-ed-tab-5" onclick="setScheduleEditorDay(5)" class="py-1.5 rounded-full text-xs font-semibold text-white/85 transition active:scale-95">Сб</button>
+        </div>
+      </div>
+
+      <div class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 space-y-4 thin-scroll">
+        <div class="flex items-center justify-between gap-2">
+          <span id="sched-edit-day-label" class="text-xs font-extrabold text-slate-900 dark:text-white">Понедельник</span>
+          <button type="button" onclick="addScheduleEditorRow()" class="px-3 py-1.5 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-[11px] font-bold active:scale-95 transition flex items-center gap-1">
+            <span>+ Добавить урок</span>
+          </button>
+        </div>
+
+        <div id="sched-edit-rows" class="space-y-2"></div>
+        <datalist id="schedule-subject-datalist"></datalist>
+
+        <div class="p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-900 dark:text-white">Бланк расписания (фото)</span>
+            <button type="button" id="sched-edit-photo-clear-btn" onclick="clearScheduleEditorPhoto()" class="hidden px-2.5 py-1 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-300 text-[10.5px] font-bold active:scale-95 transition">Убрать фото</button>
+          </div>
+          <div id="sched-edit-photo-preview-wrap" class="hidden rounded-xl overflow-hidden bg-white dark:bg-[#0b1b30] max-h-36 flex items-center justify-center">
+            <img id="sched-edit-photo-preview" src="" alt="Бланк" class="max-h-36 w-auto object-contain" />
+          </div>
+          <label class="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-white dark:bg-white/[0.10] hover:bg-[#eef6ff] dark:hover:bg-white/[0.16] text-xs font-bold text-[#2077cf] dark:text-sky-300 cursor-pointer active:scale-[0.98] transition">
+            <span>📷 Загрузить фото бланка</span>
+            <input type="file" id="sched-edit-photo-input" accept="image/*" class="hidden" onchange="uploadScheduleEditorPhoto(this)" />
+          </label>
+        </div>
+      </div>
+
+      <div class="px-4 sm:px-5 py-3 bg-[#f4f7fc] dark:bg-white/[0.05] border-t border-slate-200/60 dark:border-white/[0.08] flex items-center gap-2 shrink-0">
+        <button type="button" id="sched-edit-reset-btn" onclick="resetClassScheduleToDefault()" class="px-3.5 py-2.5 rounded-2xl bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 text-xs font-bold active:scale-95 transition">Очистить</button>
+        <button type="button" id="sched-edit-save-btn" onclick="saveScheduleEditor()" class="flex-1 py-2.5 px-4 rounded-2xl bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-extrabold active:scale-[0.98] transition shadow-sm">Сохранить расписание</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== МОДАЛЬНОЕ ОКНО: МОДЕРАЦИЯ ЗАЯВОК КЛАССА ===== -->
+  <div id="moderation-requests-modal" class="fixed inset-0 bg-[#0b1b30]/75 hidden items-end sm:items-center justify-center p-0 sm:p-4 z-50" onclick="if(event.target===this)closeModerationRequestsModal()">
+    <div class="modal-sheet bg-white dark:bg-[#0e223b] text-slate-900 dark:text-white w-full max-w-lg rounded-t-[28px] sm:rounded-[28px] p-0 shadow-2xl max-h-[88vh] flex flex-col overflow-hidden border-0">
+      <div class="bg-gradient-to-b from-[#2d86d8] to-[#1e64ad] dark:from-[#164473] dark:to-[#0f2c4d] text-white px-5 pt-3 sm:pt-4 pb-3.5 shrink-0">
+        <div class="w-10 h-1 rounded-full bg-white/30 mx-auto mb-2.5 sm:hidden"></div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h2 class="text-[16px] sm:text-[17px] font-extrabold tracking-tight text-white truncate">Заявки в класс</h2>
+            <p class="text-[11px] text-white/75 mt-0.5 truncate" id="moderation-modal-subtitle">Проверка новых учеников класса</p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="loadModerationRequests(true)" class="w-8 h-8 rounded-full bg-white/[0.16] hover:bg-white/[0.26] text-white flex items-center justify-center active:scale-90 transition" title="Обновить заявки">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+            </button>
+            <button type="button" onclick="closeModerationRequestsModal()" class="w-8 h-8 rounded-full bg-white/[0.16] hover:bg-white/[0.26] text-white flex items-center justify-center text-sm font-bold active:scale-90 transition" title="Закрыть">✕</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 space-y-3 bg-white dark:bg-[#0e223b] thin-scroll">
+        <div id="moderation-requests-list" class="space-y-2.5">
+          <div class="text-center py-6 text-xs text-slate-400 dark:text-sky-100/50 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.04]">Загрузка заявок...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ===== МОДАЛЬНОЕ ОКНО ТАБЛИЦЫ ЛИДЕРОВ (РЕЙТИНГ РЕДАКТОРОВ) ===== -->
   <div id="leaderboard-modal" class="fixed inset-0 bg-[#0b1b30]/75 hidden items-end sm:items-center justify-center p-0 sm:p-4 z-50" onclick="if(event.target===this)closeLeaderboardModal()">
     <div class="modal-sheet bg-white dark:bg-[#0e223b] text-slate-900 dark:text-white w-full max-w-lg rounded-t-[28px] sm:rounded-[28px] p-0 shadow-2xl max-h-[92vh] flex flex-col overflow-hidden border-0">
@@ -701,7 +790,7 @@
           <div class="min-w-0">
             <h2 class="text-[17px] font-extrabold tracking-tight text-white truncate">Таблица лидеров</h2>
             <p class="text-[11px] text-white/75 truncate mt-0.5">
-              <span id="leaderboard-class-label">10-А класс</span> · <span id="leaderboard-total-count">0 участников</span>
+              <span id="leaderboard-class-label">Класс</span> · <span id="leaderboard-total-count">0 участников</span>
             </p>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -765,7 +854,7 @@
                 <span id="admin-live-count">0 онлайн</span>
               </span>
             </div>
-            <p class="text-[11px] text-white/75 mt-0.5 truncate" id="admin-analytics-subtitle">Заходы, клики и живые статусы · 10-А</p>
+            <p class="text-[11px] text-white/75 mt-0.5 truncate" id="admin-analytics-subtitle">Заходы, клики и живые статусы</p>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" id="admin-user-view-btn" onclick="switchToUserVersion()" class="px-2.5 h-8 rounded-full bg-white/[0.16] hover:bg-white/[0.26] text-white text-[11px] font-bold flex items-center gap-1 active:scale-95 transition shrink-0" title="Переключиться в обычную версию ученика">
@@ -778,14 +867,25 @@
           </div>
         </div>
 
-        <!-- Вкладки: Обзор / Ученики / Лента / Отзывы -->
-        <div class="grid grid-cols-4 gap-1 p-1 mt-3 bg-white/[0.16] dark:bg-white/[0.10] rounded-full select-none">
-          <button type="button" id="admin-tab-overview" onclick="switchAdminTab('overview')" class="py-1.5 px-1 rounded-full text-[11px] sm:text-xs font-bold bg-white text-[#145594] dark:text-slate-950 shadow-xs transition active:scale-95 truncate">Обзор</button>
-          <button type="button" id="admin-tab-users" onclick="switchAdminTab('users')" class="py-1.5 px-1 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 truncate">Ученики</button>
-          <button type="button" id="admin-tab-feed" onclick="switchAdminTab('feed')" class="py-1.5 px-1 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 truncate">Лента</button>
-          <button type="button" id="admin-tab-feedback" onclick="switchAdminTab('feedback')" class="py-1.5 px-1 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 flex items-center justify-center gap-1 min-w-0">
-            <span class="truncate">Отзывы</span>
-            <span id="admin-feedback-badge" class="hidden px-1.5 py-0.2 rounded-full bg-amber-300 text-slate-950 text-[9.5px] font-extrabold font-mono shrink-0 leading-tight">0</span>
+        <div class="mt-2 flex items-center justify-between gap-2">
+          <span class="text-[11px] text-white/75 truncate">Фильтр по классу:</span>
+          <select id="admin-analytics-class-filter" onchange="onAdminAnalyticsClassFilter(this.value)" aria-label="Фильтр аналитики по классу" class="max-w-[190px] px-2.5 py-1 rounded-full bg-white/[0.18] hover:bg-white/[0.26] text-white text-[11px] font-bold border border-white/20 outline-none cursor-pointer [&>option]:text-slate-900 [&>option]:bg-white">
+            <option value="">Все классы</option>
+          </select>
+        </div>
+
+        <!-- Вкладки: Обзор / Ученики / Лента / Отзывы / Классы -->
+        <div class="flex sm:grid sm:grid-cols-5 items-center gap-1 p-1 mt-2.5 bg-white/[0.16] dark:bg-white/[0.10] rounded-full select-none overflow-x-auto no-scrollbar">
+          <button type="button" id="admin-tab-overview" onclick="switchAdminTab('overview')" class="flex-1 min-w-fit shrink-0 sm:min-w-0 py-1.5 px-2.5 sm:px-1 rounded-full text-[11px] sm:text-xs font-bold bg-white text-[#145594] dark:text-slate-950 shadow-xs transition active:scale-95 flex items-center justify-center gap-1">Обзор</button>
+          <button type="button" id="admin-tab-users" onclick="switchAdminTab('users')" class="flex-1 min-w-fit shrink-0 sm:min-w-0 py-1.5 px-2.5 sm:px-1 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 flex items-center justify-center gap-1">Ученики</button>
+          <button type="button" id="admin-tab-feed" onclick="switchAdminTab('feed')" class="flex-1 min-w-fit shrink-0 sm:min-w-0 py-1.5 px-2.5 sm:px-1 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 flex items-center justify-center gap-1">Лента</button>
+          <button type="button" id="admin-tab-feedback" onclick="switchAdminTab('feedback')" class="flex-1 min-w-fit shrink-0 sm:min-w-0 py-1.5 px-2.5 sm:px-1 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 flex items-center justify-center gap-1">
+            <span>Отзывы</span>
+            <span id="admin-feedback-badge" class="hidden px-1.5 py-0.2 rounded-full bg-amber-300 text-slate-950 text-[9px] font-extrabold font-mono shrink-0 leading-tight">0</span>
+          </button>
+          <button type="button" id="admin-tab-classes" onclick="switchAdminTab('classes')" class="flex-1 min-w-fit shrink-0 sm:min-w-0 py-1.5 px-2.5 sm:px-1 rounded-full text-[11px] sm:text-xs font-semibold text-white/85 hover:text-white transition active:scale-95 flex items-center justify-center gap-1">
+            <span>Классы</span>
+            <span id="admin-classes-badge" class="hidden px-1.5 py-0.2 rounded-full bg-amber-300 text-slate-950 text-[9px] font-extrabold font-mono shrink-0 leading-tight">0</span>
           </button>
         </div>
       </div>
@@ -855,6 +955,36 @@
             <button type="button" id="admin-ffilter-done" onclick="setAdminFeedbackFilter('done')" class="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#f4f7fc] dark:bg-white/[0.08] text-slate-600 dark:text-white/80 shrink-0 transition active:scale-95">Готово</button>
           </div>
           <div id="admin-feedback-list" class="space-y-2.5"></div>
+        </div>
+
+        <!-- ВКЛАДКА 5: КЛАССЫ, ЗАЯВКИ И РОЛИ -->
+        <div id="admin-pane-classes" class="hidden space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-900 dark:text-white">Управление школой</span>
+            <button type="button" onclick="loadAdminManagement(true)" class="px-3 py-1 rounded-full bg-[#eef6ff] dark:bg-sky-500/15 text-[#2077cf] dark:text-sky-300 text-[11px] font-bold active:scale-95 transition">Обновить список</button>
+          </div>
+
+          <div id="admin-mgmt-requests-section" class="space-y-2">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-[11px] font-extrabold text-slate-500 dark:text-sky-100/70 uppercase tracking-wider">Ожидающие заявки</span>
+              <span id="admin-mgmt-req-count" class="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-300">0</span>
+            </div>
+            <div id="admin-mgmt-requests-list" class="space-y-2"></div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="px-1 text-[11px] font-extrabold text-slate-500 dark:text-sky-100/70 uppercase tracking-wider">Классы</div>
+            <div id="admin-mgmt-classes-list" class="space-y-2"></div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2 px-1">
+              <span class="text-[11px] font-extrabold text-slate-500 dark:text-sky-100/70 uppercase tracking-wider">Ученики и старосты</span>
+              <span id="admin-mgmt-users-count" class="text-[11px] font-mono font-bold text-slate-400">0</span>
+            </div>
+            <input type="text" id="admin-mgmt-user-search" oninput="renderAdminManagement()" placeholder="Поиск по имени, нику или классу..." class="w-full px-3.5 py-2 rounded-xl bg-[#f4f7fc] dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08] text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-sky-100/40 outline-none focus:ring-2 focus:ring-[#2077cf]/40" />
+            <div id="admin-mgmt-users-list" class="space-y-2"></div>
+          </div>
         </div>
       </div>
 
@@ -1254,7 +1384,7 @@
             <div class="min-w-0 flex-1">
               <div class="flex items-center justify-between gap-2">
                 <h3 id="settings-profile-name" class="text-[15px] font-extrabold text-slate-900 dark:text-white truncate">Ученик</h3>
-                <span id="settings-profile-class-badge" class="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#2077cf] text-white shrink-0">10-А</span>
+                <span id="settings-profile-class-badge" class="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#2077cf] text-white shrink-0">—</span>
               </div>
               <p id="settings-profile-nick" class="text-xs text-[#2077cf] dark:text-sky-300 font-mono font-bold truncate mt-0.5">@ник</p>
             </div>
@@ -1324,6 +1454,31 @@
             </div>
           </div>
 
+          <!-- Модерация класса (видна старосте этого класса и админу) -->
+          <div id="settings-moderator-card" data-track-skip class="hidden p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                    <circle cx="9" cy="7" r="4"/>
+                    <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <h4 class="text-xs font-extrabold text-slate-900 dark:text-white shrink-0">Заявки</h4>
+                    <span id="settings-mod-class-badge" class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9.5px] font-bold shrink-0">Класс</span>
+                    <span id="settings-mod-pending-badge" class="hidden px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9.5px] font-extrabold font-mono shrink-0">0</span>
+                  </div>
+                  <p class="text-[10.5px] text-slate-500 dark:text-sky-100/60 truncate mt-0.5">Одобрение новых учеников</p>
+                </div>
+              </div>
+              <button type="button" id="settings-open-mod-btn" onclick="openModerationRequestsModal()" class="px-3 py-1 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold shrink-0 active:scale-95 transition">Открыть</button>
+            </div>
+          </div>
+
           <!-- Админ-панель (видна только администраторам) -->
           <div id="settings-admin-card" data-track-skip class="hidden p-3.5 rounded-2xl bg-[#eef6ff] dark:bg-sky-500/[0.14] flex-col gap-2.5">
             <div class="flex items-center justify-between gap-3">
@@ -1365,7 +1520,7 @@
               <div class="grid grid-cols-3 gap-1.5 pt-1">
                 <button type="button" onclick="refreshAllAppData()" class="py-2 px-2 rounded-xl bg-white dark:bg-white/[0.08] hover:bg-[#eef6ff] dark:hover:bg-white/[0.14] text-[11px] font-bold text-slate-700 dark:text-white active:scale-95 transition truncate">Обновить</button>
                 <button type="button" onclick="clearAppCache()" title="Сброс хранилища" class="py-2 px-2 rounded-xl bg-white dark:bg-white/[0.08] hover:bg-rose-500/10 text-[11px] font-bold text-[#e04322] dark:text-rose-300 active:scale-95 transition truncate">Очистить кэш</button>
-                <a href="https://t.me/my_hw_manager_bot" target="_blank" rel="noopener" class="py-2 px-2 rounded-xl bg-white dark:bg-white/[0.08] hover:bg-[#eef6ff] dark:hover:bg-white/[0.14] text-[11px] font-bold text-[#2077cf] dark:text-sky-300 active:scale-95 transition text-center truncate">Бот</a>
+                <a id="settings-bot-link" href="https://t.me/my_hw_manager_bot" target="_blank" rel="noopener" class="py-2 px-2 rounded-xl bg-white dark:bg-white/[0.08] hover:bg-[#eef6ff] dark:hover:bg-white/[0.14] text-[11px] font-bold text-[#2077cf] dark:text-sky-300 active:scale-95 transition text-center truncate">Бот</a>
               </div>
               <div class="space-y-1.5 text-[11px]">
                 <div class="flex items-center justify-between gap-2">
@@ -1384,7 +1539,7 @@
                 </div>
                 <div class="flex items-center justify-between">
                   <span class="text-slate-500 dark:text-sky-100/65">Версия</span>
-                  <span id="settings-app-version" class="font-mono font-bold text-[#2077cf] dark:text-sky-300">v1.0.35</span>
+                  <span id="settings-app-version" class="font-mono font-bold text-[#2077cf] dark:text-sky-300">v1.0.37</span>
                 </div>
                 <div class="flex items-center justify-between">
                   <span class="text-slate-500 dark:text-sky-100/65">Часовой пояс</span>
@@ -1409,7 +1564,7 @@
       <div class="flex justify-between items-center px-5 pt-4 sm:pt-5 pb-3.5 border-b border-slate-100 dark:border-white/[0.08] shrink-0">
         <div class="min-w-0">
           <h2 class="text-base font-extrabold leading-tight">Опубликовать Д/З</h2>
-          <p id="add-modal-class-subtitle" class="text-[11px] text-slate-500 dark:text-sky-100/70">Для класса 10-А</p>
+          <p id="add-modal-class-subtitle" class="text-[11px] text-slate-500 dark:text-sky-100/70">Новое задание</p>
         </div>
         <button onclick="closeAddModal()" class="text-slate-500 dark:text-white/80 hover:text-slate-900 dark:hover:text-white w-8 h-8 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.10] flex items-center justify-center text-sm font-bold active:scale-90 transition shrink-0">
           <span id="modal-close-icon" class="w-4 h-4"></span>
@@ -1472,9 +1627,6 @@
             <span id="photos-count-badge" class="hidden text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-[#eef6ff] dark:bg-sky-500/20 text-[#145594] dark:text-sky-200">0 / 10</span>
           </div>
 
-          <input type="file" id="modal-photo-camera" accept="image/*" capture="environment" onchange="handlePhotoSelected(this)" style="position:absolute;top:0;left:0;opacity:0;width:0.1px;height:0.1px;overflow:hidden;z-index:-1;" />
-          <input type="file" id="modal-photo-gallery" accept="image/*" multiple onchange="handlePhotoSelected(this)" style="position:absolute;top:0;left:0;opacity:0;width:0.1px;height:0.1px;overflow:hidden;z-index:-1;" />
-
           <div id="photos-preview-container" class="hidden mb-3">
             <div id="photos-preview-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto p-1.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06]"></div>
             <div class="flex items-center justify-between mt-2 px-1">
@@ -1484,14 +1636,16 @@
           </div>
 
           <div id="photo-action-buttons" class="grid grid-cols-2 gap-2">
-            <label for="modal-photo-camera" class="cursor-pointer py-2.5 px-3 rounded-2xl bg-[#eef6ff] hover:bg-[#e1effe] dark:bg-sky-500/[0.14] dark:hover:bg-sky-500/[0.22] active:scale-95 text-[#145594] dark:text-sky-200 font-bold text-xs flex items-center justify-center gap-2 transition select-none">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-              <span id="btn-camera-label">Камера</span>
+            <label data-track-key="open_camera" data-track-label="Открыл камеру" class="relative overflow-hidden cursor-pointer py-2.5 px-3 rounded-2xl bg-[#eef6ff] hover:bg-[#e1effe] dark:bg-sky-500/[0.14] dark:hover:bg-sky-500/[0.22] active:scale-95 text-[#145594] dark:text-sky-200 font-bold text-xs flex items-center justify-center gap-2 transition select-none">
+              <input type="file" id="modal-photo-camera" accept="image/*" capture="environment" onclick="return handleNativeCameraInputClick(event, false)" onchange="handlePhotoSelected(this)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-[2]" style="font-size:100px;" aria-label="Сделать фото камерой" />
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+              <span id="btn-camera-label" class="pointer-events-none">Камера</span>
             </label>
 
-            <label for="modal-photo-gallery" class="cursor-pointer py-2.5 px-3 rounded-2xl bg-[#f4f7fc] hover:bg-[#eaeff7] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] active:scale-95 text-slate-700 dark:text-white font-bold text-xs flex items-center justify-center gap-2 transition select-none">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-              <span id="btn-gallery-label">Галерея</span>
+            <label data-track-key="open_gallery" data-track-label="Открыл галерею" class="relative overflow-hidden cursor-pointer py-2.5 px-3 rounded-2xl bg-[#f4f7fc] hover:bg-[#eaeff7] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] active:scale-95 text-slate-700 dark:text-white font-bold text-xs flex items-center justify-center gap-2 transition select-none">
+              <input type="file" id="modal-photo-gallery" accept="image/*" multiple onclick="return handleNativePhotoLimitCheck(event, false)" onchange="handlePhotoSelected(this)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-[2]" style="font-size:100px;" aria-label="Выбрать фото из галереи" />
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+              <span id="btn-gallery-label" class="pointer-events-none">Галерея</span>
             </label>
           </div>
           <div id="file-error-msg" class="text-[11px] text-[#e04322] font-medium mt-1.5 hidden"></div>
@@ -1506,16 +1660,15 @@
             <span id="files-count-badge" class="hidden text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#eef6ff] dark:bg-sky-500/20 text-[#145594] dark:text-sky-200">0 / 5</span>
           </div>
 
-          <input type="file" id="modal-doc-files" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip,.rar,.7z,.tar,.gz,.py,.js,.ts,.html,.css,.cpp,.c,.h,.java,.json,.xml,.sql,.ipynb" multiple onchange="handleDocFilesSelected(this, false)" style="position:absolute;top:0;left:0;opacity:0;width:0.1px;height:0.1px;overflow:hidden;z-index:-1;" />
-
           <div id="files-preview-container" class="hidden mb-2 space-y-1.5 max-h-40 overflow-y-auto"></div>
 
-          <label for="modal-doc-files" ondragover="handleDocFilesDragOver(event, true)" ondragleave="handleDocFilesDragOver(event, false)" ondrop="handleDocFilesDrop(event, false)" class="cursor-pointer py-2.5 px-3.5 rounded-2xl bg-[#f4f7fc] hover:bg-[#eef6ff] dark:bg-white/[0.06] dark:hover:bg-white/[0.10] active:scale-95 text-slate-700 dark:text-sky-100 font-semibold text-xs flex items-center justify-between gap-2 transition select-none">
-            <span class="flex items-center gap-2 min-w-0">
+          <label data-track-key="attach_files" data-track-label="Прикрепить файлы" ondragover="handleDocFilesDragOver(event, true)" ondragleave="handleDocFilesDragOver(event, false)" ondrop="handleDocFilesDrop(event, false)" class="relative overflow-hidden cursor-pointer py-2.5 px-3.5 rounded-2xl bg-[#f4f7fc] hover:bg-[#eef6ff] dark:bg-white/[0.06] dark:hover:bg-white/[0.10] active:scale-95 text-slate-700 dark:text-sky-100 font-semibold text-xs flex items-center justify-between gap-2 transition select-none">
+            <input type="file" id="modal-doc-files" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip,.rar,.7z,.tar,.gz,.py,.js,.ts,.html,.css,.cpp,.c,.h,.java,.json,.xml,.sql,.ipynb" multiple onchange="handleDocFilesSelected(this, false)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-[2]" style="font-size:100px;" aria-label="Прикрепить файлы" />
+            <span class="flex items-center gap-2 min-w-0 pointer-events-none">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-[#2077cf] dark:text-sky-300 shrink-0"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               <span class="truncate">Прикрепить файлы</span>
             </span>
-            <span class="text-[10.5px] text-slate-400 dark:text-sky-100/55 shrink-0">до 10 МБ · 5 шт.</span>
+            <span class="text-[10.5px] text-slate-400 dark:text-sky-100/55 shrink-0 pointer-events-none">до 10 МБ · 5 шт.</span>
           </label>
           <div id="doc-file-error-msg" class="text-[11px] text-[#e04322] font-medium mt-1.5 hidden"></div>
         </div>
@@ -1546,7 +1699,7 @@
   </div>
 
   <!-- Модальное окно редактирования задания -->
-  <div id="edit-modal" class="fixed inset-0 bg-black/80 hidden items-end sm:items-center justify-center p-0 sm:p-4 z-50" onclick="if(event.target===this)closeEditModal()">
+  <div id="edit-modal" class="fixed inset-0 bg-black/80 hidden items-end sm:items-center justify-center p-0 sm:p-4" style="z-index: 90;" onclick="if(event.target===this)closeEditModal()">
     <div class="modal-sheet bg-white dark:bg-[#102642] text-slate-900 dark:text-white w-full max-w-lg rounded-t-[28px] sm:rounded-[28px] border-t sm:border border-transparent dark:border-white/10 shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
       <div class="flex justify-between items-center px-5 pt-4 sm:pt-5 pb-3.5 border-b border-slate-100 dark:border-white/[0.08] shrink-0">
         <div class="min-w-0">
@@ -1617,23 +1770,22 @@
             <div id="edit-existing-photos-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-44 overflow-y-auto p-1.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06]"></div>
           </div>
 
-          <input type="file" id="edit-photo-camera" accept="image/*" capture="environment" onchange="handleEditPhotoSelected(this)" style="position:absolute;top:0;left:0;opacity:0;width:0.1px;height:0.1px;overflow:hidden;z-index:-1;" />
-          <input type="file" id="edit-photo-gallery" accept="image/*" multiple onchange="handleEditPhotoSelected(this)" style="position:absolute;top:0;left:0;opacity:0;width:0.1px;height:0.1px;overflow:hidden;z-index:-1;" />
-
           <div id="edit-new-photos-container" class="hidden mb-3">
             <span class="text-[10px] font-bold text-[#16a34a] dark:text-emerald-300 uppercase tracking-wider block mb-1">+ Новые страницы</span>
             <div id="edit-new-photos-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto p-1.5 rounded-2xl bg-emerald-500/10"></div>
           </div>
 
           <div class="grid grid-cols-2 gap-2">
-            <label for="edit-photo-camera" class="cursor-pointer py-2.5 px-3 rounded-2xl bg-[#eef6ff] hover:bg-[#e1effe] dark:bg-sky-500/[0.14] dark:hover:bg-sky-500/[0.22] active:scale-95 text-[#145594] dark:text-sky-200 font-bold text-xs flex items-center justify-center gap-2 transition select-none">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-              <span>Камера</span>
+            <label data-track-key="open_camera" data-track-label="Открыл камеру" class="relative overflow-hidden cursor-pointer py-2.5 px-3 rounded-2xl bg-[#eef6ff] hover:bg-[#e1effe] dark:bg-sky-500/[0.14] dark:hover:bg-sky-500/[0.22] active:scale-95 text-[#145594] dark:text-sky-200 font-bold text-xs flex items-center justify-center gap-2 transition select-none">
+              <input type="file" id="edit-photo-camera" accept="image/*" capture="environment" onclick="return handleNativeCameraInputClick(event, true)" onchange="handleEditPhotoSelected(this)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-[2]" style="font-size:100px;" aria-label="Сделать фото камерой" />
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+              <span class="pointer-events-none">Камера</span>
             </label>
 
-            <label for="edit-photo-gallery" class="cursor-pointer py-2.5 px-3 rounded-2xl bg-[#f4f7fc] hover:bg-[#eaeff7] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] active:scale-95 text-slate-700 dark:text-white font-bold text-xs flex items-center justify-center gap-2 transition select-none">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-              <span>Галерея</span>
+            <label data-track-key="open_gallery" data-track-label="Открыл галерею" class="relative overflow-hidden cursor-pointer py-2.5 px-3 rounded-2xl bg-[#f4f7fc] hover:bg-[#eaeff7] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] active:scale-95 text-slate-700 dark:text-white font-bold text-xs flex items-center justify-center gap-2 transition select-none">
+              <input type="file" id="edit-photo-gallery" accept="image/*" multiple onclick="return handleNativePhotoLimitCheck(event, true)" onchange="handleEditPhotoSelected(this)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-[2]" style="font-size:100px;" aria-label="Выбрать фото из галереи" />
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+              <span class="pointer-events-none">Галерея</span>
             </label>
           </div>
           <div id="edit-file-error-msg" class="text-[11px] text-[#e04322] font-medium mt-1.5 hidden"></div>
@@ -1646,17 +1798,16 @@
             <span id="edit-files-count-badge" class="hidden text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#eef6ff] dark:bg-sky-500/20 text-[#145594] dark:text-sky-200">0 / 5</span>
           </div>
 
-          <input type="file" id="edit-doc-files" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip,.rar,.7z,.tar,.gz,.py,.js,.ts,.html,.css,.cpp,.c,.h,.java,.json,.xml,.sql,.ipynb" multiple onchange="handleDocFilesSelected(this, true)" style="position:absolute;top:0;left:0;opacity:0;width:0.1px;height:0.1px;overflow:hidden;z-index:-1;" />
-
           <div id="edit-existing-files-container" class="hidden mb-2 space-y-1.5 max-h-40 overflow-y-auto"></div>
           <div id="edit-new-files-container" class="hidden mb-2 space-y-1.5 max-h-40 overflow-y-auto"></div>
 
-          <label for="edit-doc-files" ondragover="handleDocFilesDragOver(event, true)" ondragleave="handleDocFilesDragOver(event, false)" ondrop="handleDocFilesDrop(event, true)" class="cursor-pointer py-2.5 px-3.5 rounded-2xl bg-[#f4f7fc] hover:bg-[#eef6ff] dark:bg-white/[0.06] dark:hover:bg-white/[0.10] active:scale-95 text-slate-700 dark:text-sky-100 font-semibold text-xs flex items-center justify-between gap-2 transition select-none">
-            <span class="flex items-center gap-2 min-w-0">
+          <label data-track-key="attach_files" data-track-label="Прикрепить файлы" ondragover="handleDocFilesDragOver(event, true)" ondragleave="handleDocFilesDragOver(event, false)" ondrop="handleDocFilesDrop(event, true)" class="relative overflow-hidden cursor-pointer py-2.5 px-3.5 rounded-2xl bg-[#f4f7fc] hover:bg-[#eef6ff] dark:bg-white/[0.06] dark:hover:bg-white/[0.10] active:scale-95 text-slate-700 dark:text-sky-100 font-semibold text-xs flex items-center justify-between gap-2 transition select-none">
+            <input type="file" id="edit-doc-files" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip,.rar,.7z,.tar,.gz,.py,.js,.ts,.html,.css,.cpp,.c,.h,.java,.json,.xml,.sql,.ipynb" multiple onchange="handleDocFilesSelected(this, true)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-[2]" style="font-size:100px;" aria-label="Прикрепить ещё файлы" />
+            <span class="flex items-center gap-2 min-w-0 pointer-events-none">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-[#2077cf] dark:text-sky-300 shrink-0"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               <span class="truncate">Прикрепить ещё файлы</span>
             </span>
-            <span class="text-[10.5px] text-slate-400 dark:text-sky-100/55 shrink-0">до 10 МБ · 5 шт.</span>
+            <span class="text-[10.5px] text-slate-400 dark:text-sky-100/55 shrink-0 pointer-events-none">до 10 МБ · 5 шт.</span>
           </label>
           <div id="edit-doc-file-error-msg" class="text-[11px] text-[#e04322] font-medium mt-1.5 hidden"></div>
         </div>
@@ -1774,9 +1925,25 @@
         <button type="button" onclick="insertQuickComment('Спасибо! 🙏')" class="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-[#f4f7fc] dark:bg-white/[0.08] text-slate-600 dark:text-white/80 hover:bg-[#eef6ff] dark:hover:bg-sky-500/[0.18] hover:text-[#2077cf] dark:hover:text-sky-300 transition shrink-0 active:scale-95">Спасибо! 🙏</button>
       </div>
 
+      <!-- Превью прикреплённого фото к комментарию -->
+      <div id="comment-photo-preview-wrap" class="hidden pt-1 shrink-0">
+        <div class="inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.08] border border-slate-200/70 dark:border-white/[0.10]">
+          <img id="comment-photo-preview-img" src="" alt="Фото" class="w-10 h-10 rounded-xl object-cover shrink-0 bg-slate-900" />
+          <div class="min-w-0">
+            <p class="text-[11px] font-bold text-slate-800 dark:text-white truncate max-w-[150px]">Фото к комментарию</p>
+            <p id="comment-photo-preview-size" class="text-[10px] font-mono text-slate-400 dark:text-sky-100/60">0 КБ</p>
+          </div>
+          <button type="button" onclick="clearPendingCommentPhoto()" class="w-6 h-6 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 flex items-center justify-center text-xs font-bold active:scale-90 transition shrink-0" title="Убрать фото">✕</button>
+        </div>
+      </div>
+
       <!-- Форма отправки комментария -->
       <form id="comment-form" onsubmit="event.preventDefault(); submitComment();" class="pt-1.5 shrink-0 flex items-center gap-2">
-        <input type="text" id="comment-input" maxlength="500" placeholder="Написать комментарий или вопрос..." class="flex-1 bg-[#f4f7fc] dark:bg-white/[0.07] border border-transparent focus:border-[#2077cf] rounded-full px-4 py-2.5 text-[13px] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-white/40 focus:outline-none transition" autocomplete="off" />
+        <label class="relative w-10 h-10 rounded-full bg-[#f4f7fc] dark:bg-white/[0.08] hover:bg-[#eef6ff] dark:hover:bg-sky-500/[0.18] text-slate-600 dark:text-sky-200 flex items-center justify-center cursor-pointer active:scale-95 transition shrink-0 overflow-hidden" title="Прикрепить фото (сжатие до 1280px)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+          <input type="file" id="comment-photo-input" accept="image/*" onchange="handleCommentPhotoSelected(this)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" style="font-size:100px;" aria-label="Прикрепить фото к обсуждению" />
+        </label>
+        <input type="text" id="comment-input" maxlength="500" placeholder="Написать комментарий или вопрос..." class="flex-1 min-w-0 bg-[#f4f7fc] dark:bg-white/[0.07] border border-transparent focus:border-[#2077cf] rounded-full px-4 py-2.5 text-[13px] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-white/40 focus:outline-none transition" autocomplete="off" />
         <button type="submit" id="comment-submit-btn" class="w-10 h-10 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white flex items-center justify-center font-bold shadow-sm active:scale-95 transition shrink-0" title="Отправить">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 ml-0.5"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
         </button>
@@ -1788,7 +1955,7 @@
   <div id="toast-container" class="fixed bottom-24 left-1/2 -translate-x-1/2 pointer-events-none flex flex-col items-center gap-2 max-w-[90vw]" style="z-index: 110;"></div>
 
   <!-- Встроенная нативная камера WebApp для съемки страниц без переключения в галерею -->
-  <div id="camera-modal" class="fixed inset-0 bg-black/95 hidden flex-col justify-between p-3 sm:p-5 z-50 select-none overflow-hidden">
+  <div id="camera-modal" class="fixed inset-0 bg-black/95 hidden flex-col justify-between p-3 sm:p-5 select-none overflow-hidden" style="z-index: 95;">
     <!-- Верхняя панель камеры -->
     <div class="w-full max-w-md mx-auto flex items-center justify-between z-10 pt-1">
       <button onclick="closeInAppCamera()" class="w-10 h-10 rounded-full bg-slate-900/80 hover:bg-slate-800 text-white flex items-center justify-center font-bold text-base border border-white/10 active:scale-95 transition shadow-lg" title="Закрыть камеру">
@@ -1803,9 +1970,40 @@
       </button>
     </div>
 
-    <!-- Видоискатель камеры с рамкой страницы тетради/учебника -->
+    <!-- Видоискатель камеры с рамкой страницы тетради/учебника и безопасным фолбэком -->
     <div class="flex-1 w-full max-w-md mx-auto my-3 relative rounded-3xl overflow-hidden bg-slate-950 flex items-center justify-center shadow-2xl border border-white/10">
-      <video id="camera-video-preview" autoplay playsinline muted class="w-full h-full object-cover"></video>
+      <video id="camera-video-preview" autoplay playsinline webkit-playsinline muted class="w-full h-full object-cover"></video>
+
+      <!-- Индикатор запуска видеопотока -->
+      <div id="camera-loading-indicator" class="hidden absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/90 text-white/85 px-6 text-center z-10">
+        <span class="text-sm font-bold">Запуск камеры...</span>
+        <span class="text-[11px] text-white/60">Разрешите доступ к камере в запросе Telegram или телефона</span>
+        <label class="relative overflow-hidden mt-1 py-2 px-3.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-[11px] font-bold text-white/90 cursor-pointer transition select-none">
+          <input type="file" accept="image/*" multiple onchange="handleCameraFallbackSelected(this)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-[2]" style="font-size:100px;" aria-label="Открыть системное меню фото" />
+          <span class="pointer-events-none">Или открыть через пикер телефона</span>
+        </label>
+      </div>
+
+      <!-- Панель прямого выбора, если getUserMedia запрещён в WebView -->
+      <div id="camera-fallback-panel" class="hidden absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/95 p-5 text-center z-20">
+        <div class="w-12 h-12 rounded-2xl bg-sky-500/20 text-sky-300 flex items-center justify-center">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+        </div>
+        <div class="space-y-1 max-w-xs">
+          <p class="text-sm font-extrabold text-white">Живая камера недоступна в WebView</p>
+          <p id="camera-fallback-reason" class="text-[11px] text-white/65 leading-relaxed">Откройте системное меню телефона (Камера / Галерея) — это работает даже без прямого разрешения камеры в браузере.</p>
+        </div>
+        <div class="w-full max-w-xs space-y-2 pt-1">
+          <label class="relative overflow-hidden w-full py-3 px-4 rounded-2xl bg-[#2077cf] hover:bg-[#1a66b5] active:scale-95 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition shadow-lg select-none">
+            <input type="file" id="camera-fallback-picker" accept="image/*" multiple onchange="handleCameraFallbackSelected(this)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-[2]" style="font-size:100px;" aria-label="Выбрать через системное меню" />
+            <span class="pointer-events-none">Открыть системный выбор (Камера / Фото)</span>
+          </label>
+          <label class="relative overflow-hidden w-full py-2.5 px-4 rounded-2xl bg-white/10 hover:bg-white/15 active:scale-95 text-white/90 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer transition select-none">
+            <input type="file" id="camera-fallback-capture" accept="image/*" capture="environment" onchange="handleCameraFallbackSelected(this)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-[2]" style="font-size:100px;" aria-label="Системная камера напрямую" />
+            <span class="pointer-events-none">Системная камера напрямую</span>
+          </label>
+        </div>
+      </div>
       
       <!-- Рамка-гид для выравнивания документа -->
       <div class="absolute inset-4 rounded-2xl border-2 border-dashed border-white/30 pointer-events-none flex flex-col justify-between p-3">
@@ -1969,7 +2167,7 @@
         <div id="auth-gate-error" class="hidden p-3 rounded-2xl bg-rose-500/12 border border-rose-500/25 text-rose-700 dark:text-rose-200 text-xs font-medium text-left"></div>
 
         <div class="space-y-2.5 pt-1">
-          <a href="https://t.me/my_hw_manager_bot?start=web_login" target="_blank" rel="noopener" class="w-full py-3.5 px-4 rounded-2xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#2077cf]/25 active:scale-[0.98] transition">
+          <a id="auth-web-bot-link" href="https://t.me/my_hw_manager_bot?start=web_login" target="_blank" rel="noopener" class="w-full py-3.5 px-4 rounded-2xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#2077cf]/25 active:scale-[0.98] transition">
             <span>🔑 Войти через Telegram-бота</span>
           </a>
 
@@ -1990,7 +2188,7 @@
         </div>
 
         <p class="text-[11px] text-slate-400 dark:text-sky-100/55 leading-relaxed">
-          Напишите <code class="font-mono font-bold text-[#2077cf] dark:text-sky-300">/web</code> боту @my_hw_manager_bot — он выдаст ссылку и код. Устройство запомнится на 180 дней.
+          Напишите <code class="font-mono font-bold text-[#2077cf] dark:text-sky-300">/web</code> боту <span id="auth-web-bot-username">@my_hw_manager_bot</span> — он выдаст ссылку и код. Устройство запомнится на 180 дней.
         </p>
       </div>
 
@@ -2050,7 +2248,10 @@
           <div id="auth-fallback-form" class="hidden p-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-3 border border-slate-200/70 dark:border-white/10">
             <div>
               <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-sky-100/60 mb-1">Ваш класс</label>
-              <select id="auth-req-class" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#2077cf]"></select>
+              <select id="auth-req-class" onchange="onAuthClassSelectChange(this.value)" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#2077cf]"></select>
+              <div id="auth-req-class-custom-wrap" class="hidden mt-2">
+                <input id="auth-req-class-custom" type="text" maxlength="24" placeholder="Введите класс, например: 9-Б" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#2077cf]" />
+              </div>
             </div>
             <div>
               <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-sky-100/60 mb-1">Имя и Фамилия</label>
@@ -2106,19 +2307,25 @@
     var userRole = 'student';
     var userAuthenticated = false;
     var userVerified = false;
-    var userClassName = '10-А';
+    var userClassName = '';
     var userHasPhone = false;
-    var availableClasses = ['10-А'];
+    var availableClasses = [];
     var pendingAccessRequest = null;
     var phoneVerificationEnabled = true;
+    var botUsername = 'my_hw_manager_bot';
     var activeAdminClass = '';
-    var ADMIN_USER_IDS = new Set([5783100321]);
-    var ADMIN_USER_NICKS = new Set(['swaga_wagaa']);
+    var ADMIN_USER_IDS = new Set();
+    var ADMIN_USER_NICKS = new Set();
+
+    function getBotUsername() {
+      return String(botUsername || 'my_hw_manager_bot').trim().replace(/^@+/, '') || 'my_hw_manager_bot';
+    }
 
     function withMediaToken(url) {
       if (!url || typeof url !== 'string') return url;
       const tok = String(hwMediaToken || '').trim();
-      if (!tok || !url.startsWith('/api/materials/')) return url;
+      const needsToken = url.startsWith('/api/materials/') || url.startsWith('/api/schedule/photo');
+      if (!tok || !needsToken) return url;
       if (/[?&]mt=/.test(url)) return url;
       return url + (url.includes('?') ? '&' : '?') + 'mt=' + encodeURIComponent(tok);
     }
@@ -2136,7 +2343,8 @@
       if (s.startsWith('//')) return fallback;
       const normalized = '/' + s.replace(/^\/+/, '');
       if (/^\/(api|uploads|static)\//i.test(normalized)) {
-        return normalized.startsWith('/api/materials/') ? withMediaToken(normalized) : normalized;
+        const needsToken = normalized.startsWith('/api/materials/') || normalized.startsWith('/api/schedule/photo');
+        return needsToken ? withMediaToken(normalized) : normalized;
       }
       return fallback;
     }
@@ -2698,8 +2906,27 @@
     ];
 
     function getActiveSubjectList() {
-      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
-      return (cls === '10-А') ? subjectList : universalSubjectList;
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '';
+      const model = (typeof getActiveScheduleModel === 'function') ? getActiveScheduleModel(cls) : null;
+      const baseList = (cls === '10-А' && (!model || model.isBuiltin)) ? subjectList : universalSubjectList;
+      if (!model || !model.hasSchedule || model.isBuiltin) return baseList;
+      const merged = [...baseList];
+      const seen = new Set(merged.map((x) => String(x.name || '').trim().toLowerCase()));
+      Object.values(model.days || {}).forEach((slots) => {
+        if (!Array.isArray(slots)) return;
+        slots.forEach((slot) => {
+          const raw = String(slot?.s || '').trim();
+          if (!raw) return;
+          const full = (typeof SCHEDULE_SUBJECT_FULL !== 'undefined' && SCHEDULE_SUBJECT_FULL[raw]) ? SCHEDULE_SUBJECT_FULL[raw] : raw;
+          const low = full.toLowerCase();
+          if (!seen.has(low)) {
+            seen.add(low);
+            const meta = (typeof getScheduleSubjectMeta === 'function') ? getScheduleSubjectMeta(full) : { icon: ICONS.allTasks };
+            merged.push({ name: full, label: full, icon: meta.icon || ICONS.allTasks });
+          }
+        });
+      });
+      return merged;
     }
 
     function renderAddSubjectGrid(selectedSubj = '') {
@@ -3622,6 +3849,72 @@
     let editDeletedMaterialIds = [];
     let editSelectedPhotos = [];
 
+    function isAndroidTelegramWebView() {
+      const plat = String(window.Telegram?.WebApp?.platform || '').toLowerCase();
+      if (plat === 'android' || plat === 'android_x') return true;
+      const inTg = Boolean(window.Telegram?.WebApp?.initData || window.Telegram?.WebApp?.initDataUnsafe?.user);
+      return inTg && /android/i.test(navigator.userAgent || '');
+    }
+
+    function _getActivePhotoCount(isEdit) {
+      if (!isEdit) return selectedPhotos.length;
+      const existPhotos = editTaskExistingMaterials.filter(m => !isMaterialLink(m) && !isMaterialFile(m)).length;
+      return existPhotos + editSelectedPhotos.length;
+    }
+
+    function handleNativePhotoLimitCheck(e, isEdit = false) {
+      if (_getActivePhotoCount(isEdit) >= 10) {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        showToast('⚠️ Максимум можно прикрепить 10 страниц!', 'warning');
+        return false;
+      }
+      if (e?.currentTarget) {
+        e.currentTarget.value = '';
+      }
+      return true;
+    }
+
+    function handleNativeCameraInputClick(e, isEdit = false) {
+      if (!handleNativePhotoLimitCheck(e, isEdit)) {
+        return false;
+      }
+      if (isAndroidTelegramWebView() && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (isEdit) {
+          startEditCameraCapture();
+        } else {
+          startCameraCapture();
+        }
+        return false;
+      }
+      return true;
+    }
+
+    function showCameraFallbackPanel(reasonText = '') {
+      const loadingEl = document.getElementById('camera-loading-indicator');
+      if (loadingEl) loadingEl.classList.add('hidden');
+      const panel = document.getElementById('camera-fallback-panel');
+      const reasonEl = document.getElementById('camera-fallback-reason');
+      if (reasonEl && reasonText) {
+        reasonEl.textContent = reasonText;
+      }
+      if (panel) panel.classList.remove('hidden');
+    }
+
+    function hideCameraFallbackPanel() {
+      const panel = document.getElementById('camera-fallback-panel');
+      if (panel) panel.classList.add('hidden');
+    }
+
+    async function handleCameraFallbackSelected(input) {
+      if (!input || !input.files || input.files.length === 0) return;
+      const files = Array.from(input.files);
+      const isEdit = (activeCameraContext === 'edit');
+      input.value = '';
+      closeInAppCamera();
+      await processPhotoFiles(files, isEdit);
+    }
+
     async function startCameraCapture() {
       activeCameraContext = 'add';
       const errorDiv = document.getElementById('file-error-msg');
@@ -3630,24 +3923,21 @@
         errorDiv.innerText = '';
       }
 
-      if (selectedPhotos.length >= 10) {
+      if (_getActivePhotoCount(false) >= 10) {
         showToast('⚠️ Максимум можно прикрепить 10 страниц!', 'warning');
         return;
       }
 
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        try {
-          openCameraModal();
-          await initCameraStream(cameraFacing);
-          return;
-        } catch (err) {
-          console.warn('In-app camera stream failed, falling back:', err);
-          closeInAppCamera();
-          fallbackToCameraInput();
-          return;
-        }
-      } else {
-        fallbackToCameraInput();
+      openCameraModal();
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        showCameraFallbackPanel('Браузер WebView не поддерживает прямой видеопоток. Выберите фото через системное меню ниже.');
+        return;
+      }
+      try {
+        await initCameraStream(cameraFacing);
+      } catch (err) {
+        console.warn('In-app camera stream failed, showing picker fallback:', err);
+        showCameraFallbackPanel('В Telegram не выдан доступ к камере или поток занят. Откройте системный выбор фото/камеры ниже.');
       }
     }
 
@@ -3659,39 +3949,33 @@
         errorDiv.innerText = '';
       }
 
-      const totalCount = editTaskExistingMaterials.length + editSelectedPhotos.length;
-      if (totalCount >= 10) {
+      if (_getActivePhotoCount(true) >= 10) {
         showToast('⚠️ Максимум можно прикрепить 10 страниц!', 'warning');
         return;
       }
 
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        try {
-          openCameraModal();
-          await initCameraStream(cameraFacing);
-          return;
-        } catch (err) {
-          console.warn('In-app camera stream failed, falling back:', err);
-          closeInAppCamera();
-          fallbackToCameraInput();
-          return;
-        }
-      } else {
-        fallbackToCameraInput();
+      openCameraModal();
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        showCameraFallbackPanel('Браузер WebView не поддерживает прямой видеопоток. Выберите фото через системное меню ниже.');
+        return;
+      }
+      try {
+        await initCameraStream(cameraFacing);
+      } catch (err) {
+        console.warn('In-app camera stream failed, showing picker fallback:', err);
+        showCameraFallbackPanel('В Telegram не выдан доступ к камере или поток занят. Откройте системный выбор фото/камеры ниже.');
       }
     }
 
     function fallbackToCameraInput() {
-      const inputId = (activeCameraContext === 'edit') ? 'edit-photo-camera' : 'modal-photo-camera';
-      const camInput = document.getElementById(inputId);
-      if (camInput) {
-        camInput.value = '';
-        camInput.click();
-      }
+      showCameraFallbackPanel('Выберите камеру или фото из галереи через системное меню ниже.');
     }
 
     function openCameraModal() {
       soundFx.playOpen();
+      hideCameraFallbackPanel();
+      const loadingEl = document.getElementById('camera-loading-indicator');
+      if (loadingEl) loadingEl.classList.remove('hidden');
       const modal = document.getElementById('camera-modal');
       if (modal) {
         modal.classList.remove('hidden');
@@ -3710,7 +3994,13 @@
         cameraStream = null;
       }
       const video = document.getElementById('camera-video-preview');
-      if (video) video.srcObject = null;
+      if (video) {
+        try { video.pause(); } catch (e) {}
+        video.srcObject = null;
+      }
+      const loadingEl = document.getElementById('camera-loading-indicator');
+      if (loadingEl) loadingEl.classList.add('hidden');
+      hideCameraFallbackPanel();
 
       const modal = document.getElementById('camera-modal');
       if (modal) {
@@ -3732,34 +4022,46 @@
         cameraStream = null;
       }
 
-      const constraints = {
-        video: {
-          facingMode: { ideal: facing },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 }
-        },
-        audio: false
-      };
+      const loadingEl = document.getElementById('camera-loading-indicator');
+      if (loadingEl) loadingEl.classList.remove('hidden');
+      hideCameraFallbackPanel();
 
-      try {
-        cameraStream = await navigator.mediaDevices.getUserMedia(constraints);
-        const video = document.getElementById('camera-video-preview');
-        if (video) {
-          video.srcObject = cameraStream;
-          await video.play();
-        }
-      } catch (e) {
-        // Fallback без строгих параметров разрешения
-        cameraStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facing },
-          audio: false
-        });
-        const video = document.getElementById('camera-video-preview');
-        if (video) {
-          video.srcObject = cameraStream;
-          await video.play();
+      const getStreamWithTimeout = (c, timeoutMs = 7000) => Promise.race([
+        navigator.mediaDevices.getUserMedia(c),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Camera stream timeout')), timeoutMs)),
+      ]);
+
+      const candidates = [
+        { video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
+        { video: { facingMode: facing }, audio: false },
+        { video: true, audio: false },
+      ];
+
+      let lastErr = null;
+      for (const constraints of candidates) {
+        try {
+          cameraStream = await getStreamWithTimeout(constraints);
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError' || err.name === 'SecurityError')) {
+            throw err;
+          }
         }
       }
+      if (!cameraStream) {
+        throw lastErr || new Error('Camera unavailable');
+      }
+
+      const video = document.getElementById('camera-video-preview');
+      if (video) {
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
+        video.muted = true;
+        video.srcObject = cameraStream;
+        await video.play();
+      }
+      if (loadingEl) loadingEl.classList.add('hidden');
       updateCameraUI();
     }
 
@@ -3821,7 +4123,7 @@
       playShutterSound();
       if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('heavy');
 
-      const maxDim = 1440;
+      const maxDim = PHOTO_MAX_DIM;
       let w = video.videoWidth;
       let h = video.videoHeight;
       if (w > maxDim || h > maxDim) {
@@ -3859,7 +4161,7 @@
             }, 500);
           }
         }
-      }, 'image/jpeg', 0.83);
+      }, 'image/jpeg', PHOTO_JPEG_QUALITY);
     }
 
     function addCapturedPhotoBlob(blob, filename) {
@@ -3898,9 +4200,14 @@
       if (galInput) galInput.click();
     }
 
+    const PHOTO_MAX_DIM = 1280;
+    const PHOTO_JPEG_QUALITY = 0.78;
+
     // Сверхэффективное сжатие снимков через Canvas / ObjectURL с минимальным потреблением RAM
-    // Исключает OOM краши и перезапуск мобильного браузера Telegram WebApp
+    // Исключает OOM краши и экономит место в Supabase Storage (1280px, JPEG 0.78 -> ~150-250 КБ)
     function compressImage(file, maxDim, quality, callback) {
+      const targetMaxDim = Number(maxDim) || PHOTO_MAX_DIM;
+      const targetQuality = Number(quality) || PHOTO_JPEG_QUALITY;
       const objectUrl = URL.createObjectURL(file);
       const img = new Image();
 
@@ -3909,13 +4216,13 @@
 
         let w = img.width;
         let h = img.height;
-        if (w > maxDim || h > maxDim) {
+        if (w > targetMaxDim || h > targetMaxDim) {
           if (w > h) {
-            h = Math.round((h * maxDim) / w);
-            w = maxDim;
+            h = Math.round((h * targetMaxDim) / w);
+            w = targetMaxDim;
           } else {
-            w = Math.round((w * maxDim) / h);
-            h = maxDim;
+            w = Math.round((w * targetMaxDim) / h);
+            h = targetMaxDim;
           }
         }
 
@@ -3946,7 +4253,7 @@
           } else {
             callback(null, null);
           }
-        }, 'image/jpeg', quality);
+        }, 'image/jpeg', targetQuality);
       };
 
       img.onerror = function() {
@@ -3957,11 +4264,43 @@
       img.src = objectUrl;
     }
 
+    function compressImageToJpegFile(file, maxDim = PHOTO_MAX_DIM, quality = PHOTO_JPEG_QUALITY) {
+      return new Promise((resolve) => {
+        if (!file || !isSupportedImageFile(file)) {
+          resolve({ file: null, previewUrl: null, compressed: false, sizeBytes: 0 });
+          return;
+        }
+        compressImage(file, maxDim, quality, (compressedBlob, previewData) => {
+          if (compressedBlob) {
+            const baseName = String(file.name || 'photo').replace(/\.[^/.]+$/, '') || 'photo';
+            const processedFile = new File([compressedBlob], `${baseName}.jpg`, { type: 'image/jpeg' });
+            resolve({
+              file: processedFile,
+              previewUrl: previewData,
+              compressed: true,
+              sizeBytes: compressedBlob.size || processedFile.size || 0
+            });
+          } else {
+            const fallbackPreview = URL.createObjectURL(file);
+            resolve({
+              file,
+              previewUrl: fallbackPreview,
+              compressed: false,
+              sizeBytes: file.size || 0
+            });
+          }
+        });
+      });
+    }
+
     function isSupportedImageFile(file) {
       if (!file) return false;
-      return (file.type && file.type.startsWith('image/')) ||
-             /\.(jpe?g|jfif|png|webp|avif|tiff?|heic|heif|bmp|gif)$/i.test(file.name || '') ||
-             file.type === '';
+      if (file.type && file.type.startsWith('image/')) return true;
+      const name = String(file.name || '').trim();
+      if (/\.(jpe?g|jfif|png|webp|avif|tiff?|heic|heif|bmp|gif)$/i.test(name)) return true;
+      const dotIdx = name.lastIndexOf('.');
+      const hasExt = dotIdx > 0 && dotIdx < name.length - 1;
+      return file.type === '' && !hasExt;
     }
 
     async function processPhotoFiles(incomingFiles, isEdit = false) {
@@ -3989,33 +4328,23 @@
       for (const file of filesToProcess) {
         if (!isSupportedImageFile(file)) continue;
 
-        await new Promise((resolve) => {
-          // 1440px обеспечивает идеальную резкость формул при весе всего ~200-300 КБ и минимальной нагрузке на RAM
-          compressImage(file, 1440, 0.82, function(compressedBlob, previewData) {
-            let processedFile;
-            let sizeStr = '';
-            const pageNum = (isEdit ? (editTaskExistingMaterials.length + editSelectedPhotos.length) : selectedPhotos.length) + 1;
+        const res = await compressImageToJpegFile(file, PHOTO_MAX_DIM, PHOTO_JPEG_QUALITY);
+        if (!res.file) continue;
+        if (!res.compressed && res.sizeBytes > MAX_DOC_FILE_BYTES) {
+          if (res.previewUrl) URL.revokeObjectURL(res.previewUrl);
+          showToast(`Фото «${file.name || 'image'}» слишком большое (>10 МБ)`, 'warning');
+          continue;
+        }
+        const sizeStr = res.sizeBytes < 1024 * 1024
+          ? `${Math.max(1, Math.round(res.sizeBytes / 1024))} КБ`
+          : `${(res.sizeBytes / (1024 * 1024)).toFixed(1)} МБ`;
 
-            if (compressedBlob) {
-              const baseName = (file.name || `${isEdit ? 'edit_' : ''}page_${pageNum}.jpg`).replace(/\.[^/.]+$/, "");
-              const safeFileName = `${baseName}.jpg`;
-              processedFile = new File([compressedBlob], safeFileName, { type: "image/jpeg" });
-              sizeStr = `${Math.round(compressedBlob.size / 1024)} КБ`;
-            } else {
-              processedFile = file;
-              previewData = URL.createObjectURL(file);
-              sizeStr = `${(file.size / (1024 * 1024)).toFixed(1)} МБ`;
-            }
-
-            targetArray.push({
-              file: processedFile,
-              previewUrl: previewData,
-              sizeText: sizeStr
-            });
-            addedCount++;
-            resolve();
-          });
+        targetArray.push({
+          file: res.file,
+          previewUrl: res.previewUrl,
+          sizeText: sizeStr
         });
+        addedCount++;
       }
 
       if (isEdit) {
@@ -4037,13 +4366,15 @@
       input.value = '';
     }
 
-    // Поддержка вставки скриншотов с ноутбука через Ctrl+V в окне добавления / редактирования Д/З
+    // Поддержка вставки скриншотов с ноутбука через Ctrl+V в окне добавления / редактирования / обсуждения Д/З
     document.addEventListener('paste', async function(e) {
       const addModal = document.getElementById('add-modal');
       const editModal = document.getElementById('edit-modal');
+      const commentsModal = document.getElementById('comments-modal');
       const isAddOpen = addModal && !addModal.classList.contains('hidden');
       const isEditOpen = editModal && !editModal.classList.contains('hidden');
-      if (!isAddOpen && !isEditOpen) return;
+      const isCommentsOpen = commentsModal && !commentsModal.classList.contains('hidden');
+      if (!isAddOpen && !isEditOpen && !isCommentsOpen) return;
 
       const items = Array.from(e.clipboardData?.items || []);
       const pastedImages = [];
@@ -4060,6 +4391,13 @@
             pastedDocs.push(f);
           }
         }
+      }
+      if (isCommentsOpen) {
+        if (pastedImages.length > 0 && typeof setPendingCommentPhotoFile === 'function') {
+          e.preventDefault();
+          await setPendingCommentPhotoFile(pastedImages[0]);
+        }
+        return;
       }
       if (pastedImages.length > 0) {
         e.preventDefault();
@@ -4261,27 +4599,27 @@
     userRole = 'student';
     userAuthenticated = Boolean(userId > 0);
     userVerified = false;
-    userClassName = '10-А';
+    userClassName = '';
     userHasPhone = false;
-    availableClasses = ['10-А'];
+    availableClasses = [];
     pendingAccessRequest = null;
     phoneVerificationEnabled = true;
     activeAdminClass = '';
 
     // Для оптимистичного мгновенного рендера доверенного PWA/MiniApp кэша до подтверждения с сервера
-    if (userId > 0 && savedTgProfile && Number(savedTgProfile.id) === userId && savedTgProfile.is_verified) {
+    if (userId > 0 && savedTgProfile && Number(savedTgProfile.id) === userId && savedTgProfile.is_verified && savedTgProfile.class_name) {
       userVerified = true;
-      userClassName = String(savedTgProfile.class_name || '10-А');
+      userClassName = String(savedTgProfile.class_name || '');
       userRole = String(savedTgProfile.role || 'student');
       userHasPhone = Boolean(savedTgProfile.has_phone);
       if (savedTgProfile.media_token) hwMediaToken = String(savedTgProfile.media_token);
-    } else if (!userId && savedTgProfile && Number(savedTgProfile.id) > 0 && Number(savedTgProfile.id) !== 12345 && savedTgProfile.is_verified) {
+    } else if (!userId && savedTgProfile && Number(savedTgProfile.id) > 0 && Number(savedTgProfile.id) !== 12345 && savedTgProfile.is_verified && savedTgProfile.class_name) {
       userId = Number(savedTgProfile.id);
       userName = String(savedTgProfile.name || 'Ученик');
       userNick = String(savedTgProfile.nick || '@ученик');
       userPhoto = String(savedTgProfile.photo || '');
       userRole = String(savedTgProfile.role || 'student');
-      userClassName = String(savedTgProfile.class_name || '10-А');
+      userClassName = String(savedTgProfile.class_name || '');
       userHasPhone = Boolean(savedTgProfile.has_phone);
       if (savedTgProfile.media_token) hwMediaToken = String(savedTgProfile.media_token);
       userAuthenticated = true;
@@ -4317,15 +4655,19 @@
       if (typeof isAdminUser === 'function' && isAdminUser() && activeAdminClass) {
         return activeAdminClass;
       }
-      return userClassName || '10-А';
+      return userClassName || '';
     }
 
     function getTasksCacheKey() {
-      return `tasks_cache_${userId || 0}_${getEffectiveClassName()}`;
+      return `tasks_cache_${userId || 0}_${getEffectiveClassName() || 'none'}`;
     }
 
     function getLeaderboardCacheKey() {
-      return `hw_cache_leaderboard_${userId || 0}_${getEffectiveClassName()}`;
+      return `hw_cache_leaderboard_${userId || 0}_${getEffectiveClassName() || 'none'}`;
+    }
+
+    function getScheduleCacheKey() {
+      return `hw_cache_schedule_${userId || 0}_${getEffectiveClassName() || 'none'}`;
     }
 
     function isRealAdmin() {
@@ -4346,15 +4688,56 @@
       return isRealAdmin() && !isUserVersionMode();
     }
 
+    function isClassStaffUser(targetClass = null) {
+      if (isAdminUser()) return true;
+      if (!userVerified || userRole !== 'moderator') return false;
+      const myCls = String(userClassName || '').trim().toLowerCase();
+      const tgt = String(targetClass || getEffectiveClassName() || '').trim().toLowerCase();
+      return Boolean(myCls && (!tgt || myCls === tgt));
+    }
+
+    function updateBotLinksUI() {
+      const uname = getBotUsername();
+      const setHref = (id, path) => {
+        const el = document.getElementById(id);
+        if (el) el.href = `https://t.me/${uname}${path || ''}`;
+      };
+      setHref('settings-bot-link', '');
+      setHref('auth-web-bot-link', '?start=web_login');
+      const webU = document.getElementById('auth-web-bot-username');
+      if (webU) webU.textContent = `@${uname}`;
+      const botVerify = document.getElementById('auth-bot-verify-link');
+      if (botVerify) {
+        botVerify.href = `https://t.me/${uname}?start=verify`;
+        botVerify.textContent = `🤖 Отправить контакт через бота @${uname}`;
+      }
+    }
+
+    function onAuthClassSelectChange(val) {
+      const wrap = document.getElementById('auth-req-class-custom-wrap');
+      const inp = document.getElementById('auth-req-class-custom');
+      if (!wrap) return;
+      const showCustom = (val === '__custom__');
+      wrap.classList.toggle('hidden', !showCustom);
+      if (showCustom && inp) inp.focus();
+    }
+
     function populateAuthClassOptions() {
       const sel = document.getElementById('auth-req-class');
       if (!sel) return;
-      const list = (Array.isArray(availableClasses) && availableClasses.length > 0) ? availableClasses : ['10-А'];
+      const list = Array.isArray(availableClasses) ? availableClasses.filter(Boolean) : [];
       const prev = sel.value;
-      sel.innerHTML = list.map((cls) => `<option value="${escapeHtml(cls)}">${escapeHtml(cls)}</option>`).join('');
-      if (prev && list.includes(prev)) {
+      const opts = list.map((cls) => `<option value="${escapeHtml(cls)}">${escapeHtml(cls)}</option>`);
+      opts.push('<option value="__custom__">Другой класс (ввести вручную)...</option>');
+      sel.innerHTML = opts.join('');
+      if (prev && (list.includes(prev) || prev === '__custom__')) {
         sel.value = prev;
+      } else if (list.length > 0) {
+        sel.value = list[0];
+      } else {
+        sel.value = '__custom__';
       }
+      onAuthClassSelectChange(sel.value);
     }
 
     function updateClassContextUI() {
@@ -4363,7 +4746,7 @@
         const el = document.getElementById(id);
         if (el) el.textContent = text;
       };
-      setTxt('header-class-label', cls);
+      setTxt('header-class-label', cls || 'Класс не выбран');
       setTxt('user-greeting-name', userName || 'Ученик');
       const hdrAvatar = document.getElementById('header-avatar-slot');
       if (hdrAvatar && typeof renderAvatarElement === 'function') {
@@ -4371,25 +4754,34 @@
           hdrAvatar.innerHTML = renderAvatarElement(userId, 'w-9 h-9 rounded-xl text-xs', userName);
         } catch (e) {}
       }
-      setTxt('schedule-modal-title', 'Расписание');
-      setTxt('schedule-photo-caption', `Оригинал · ${cls}`);
-      setTxt('leaderboard-class-label', `${cls} класс`);
-      setTxt('add-modal-class-subtitle', `Для класса ${cls}`);
-      document.title = `ДЗ Портал • ${cls}`;
+      setTxt('schedule-modal-title', cls ? `Расписание · ${cls}` : 'Расписание');
+      setTxt('schedule-photo-caption', cls ? `Бланк расписания · ${cls}` : 'Бланк расписания');
+      setTxt('leaderboard-class-label', cls ? `${cls} класс` : 'Рейтинг класса');
+      setTxt('add-modal-class-subtitle', cls ? `Для класса ${cls}` : 'Новое задание');
+      document.title = cls ? `ДЗ Портал • ${cls}` : 'ДЗ Портал • Школьный дневник';
+      updateBotLinksUI();
 
       const adminSel = document.getElementById('admin-class-select');
       const hdrLbl = document.getElementById('header-class-label');
-      const showSwitcher = isAdminUser() && Array.isArray(availableClasses) && availableClasses.length > 1;
+      const classChoices = Array.from(new Set([...(Array.isArray(availableClasses) ? availableClasses : []), ...(cls ? [cls] : [])].filter(Boolean)));
+      const showSwitcher = isAdminUser() && classChoices.length > 0;
       if (adminSel) {
         if (showSwitcher) {
-          adminSel.innerHTML = availableClasses.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-          adminSel.value = availableClasses.includes(cls) ? cls : (availableClasses[0] || cls);
+          adminSel.innerHTML = classChoices.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+          adminSel.value = classChoices.includes(cls) ? cls : (classChoices[0] || '');
           adminSel.classList.remove('hidden');
           if (hdrLbl) hdrLbl.classList.add('hidden');
         } else {
           adminSel.classList.add('hidden');
           if (hdrLbl) hdrLbl.classList.remove('hidden');
         }
+      }
+
+      const schEditBtn = document.getElementById('schedule-edit-open-btn');
+      if (schEditBtn) {
+        const canEditSched = Boolean(userAuthenticated && userVerified && cls && isClassStaffUser(cls));
+        schEditBtn.classList.toggle('hidden', !canEditSched);
+        schEditBtn.classList.toggle('flex', canEditSched);
       }
 
       const bindCard = document.getElementById('settings-bind-phone-card');
@@ -4423,6 +4815,7 @@
       if (typeof hydrateTasksFromCache === 'function') hydrateTasksFromCache();
       if (typeof loadTasks === 'function') loadTasks({ initial: Boolean(allTasks.length > 0) });
       if (typeof loadLeaderboard === 'function') loadLeaderboard(true);
+      if (typeof loadClassSchedule === 'function') loadClassSchedule(true);
     }
 
     let activeAppTab = 'tasks';
@@ -4578,7 +4971,7 @@
 
       if (!tg || !tg.initData || typeof tg.requestContact !== 'function') {
         const targetStart = bindOnly ? 'bind_phone' : 'verify';
-        const botUrl = `https://t.me/my_hw_manager_bot?start=${targetStart}`;
+        const botUrl = `https://t.me/${getBotUsername()}?start=${targetStart}`;
         if (!bindOnly) {
           const botLink = document.getElementById('auth-bot-verify-link');
           if (botLink) botLink.classList.remove('hidden');
@@ -4599,7 +4992,7 @@
         if (!signedResp) {
           if (bindOnly) {
             showToast('Подтвердите номер в чате с ботом', 'info');
-            tg.openTelegramLink?.('https://t.me/my_hw_manager_bot?start=bind_phone');
+            tg.openTelegramLink?.(`https://t.me/${getBotUsername()}?start=bind_phone`);
           } else {
             const botLink = document.getElementById('auth-bot-verify-link');
             if (botLink) botLink.classList.remove('hidden');
@@ -4622,7 +5015,7 @@
             return;
           }
           if (data.status === 'ok') {
-            userVerified = true;
+            userVerified = Boolean(data.is_verified && data.class_name);
             userHasPhone = true;
             if (data.class_name) userClassName = data.class_name;
             if (data.media_token) hwMediaToken = data.media_token;
@@ -4635,6 +5028,7 @@
             if (!bindOnly) {
               if (typeof loadTasks === 'function') loadTasks();
               if (typeof loadLeaderboard === 'function') loadLeaderboard(true);
+              if (typeof loadClassSchedule === 'function') loadClassSchedule(true);
             }
           } else if (data.status === 'not_found') {
             if (bindOnly) {
@@ -4653,10 +5047,12 @@
 
     async function submitAccessRequest() {
       const clsSel = document.getElementById('auth-req-class');
+      const clsCustomInp = document.getElementById('auth-req-class-custom');
       const nameInp = document.getElementById('auth-req-name');
       const btn = document.getElementById('auth-req-submit-btn');
       const errEl = document.getElementById('auth-verify-error');
-      const requestedClass = (clsSel?.value || '').trim();
+      const rawSel = (clsSel?.value || '').trim();
+      const requestedClass = rawSel === '__custom__' ? (clsCustomInp?.value || '').trim() : rawSel;
       const fullName = (nameInp?.value || '').trim();
 
       if (errEl) errEl.classList.add('hidden');
@@ -4703,7 +5099,7 @@
         startMiniAppPhoneVerification(true);
         return;
       }
-      const url = 'https://t.me/my_hw_manager_bot?start=bind_phone';
+      const url = `https://t.me/${getBotUsername()}?start=bind_phone`;
       if (tg && typeof tg.openTelegramLink === 'function') tg.openTelegramLink(url);
       else window.open(url, '_blank', 'noopener');
     }
@@ -4782,6 +5178,7 @@
       userName = 'Ученик';
       userNick = '@ученик';
       userPhoto = '';
+      userClassName = '';
       userRole = 'student';
       userAuthenticated = false;
       userVerified = false;
@@ -4922,7 +5319,9 @@
       const formattedDate = now.toLocaleDateString('ru-RU', {
         weekday: 'short', month: 'short', day: 'numeric'
       });
-      sd.innerText = formattedDate ? (formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1)) : '';
+      sd.innerText = formattedDate
+        ? (formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1).toLowerCase())
+        : '';
     }
 
     let currentFilter = 'pending';
@@ -5753,7 +6152,7 @@
       }
       const authorAvatarHTML = renderAvatarElement(t.user_id, 'w-5 h-5 text-[9.5px]', authorNickText);
       const isMeAuthor = Boolean(t.user_id && t.user_id == userId);
-      const canEdit = isMeAuthor || !t.user_id || isAdminUser();
+      const canEdit = isMeAuthor || !t.user_id || isClassStaffUser(t.class_name);
       const hasBeenEdited = Boolean(t.last_edited_by_name);
       const subjectDot = (style.border || 'border-l-slate-400').replace('border-l-', 'bg-');
 
@@ -6552,7 +6951,7 @@
       }
 
       const isMeAuthor = Boolean(task.user_id && task.user_id == userId);
-      const canEdit = isMeAuthor || !task.user_id || isAdminUser();
+      const canEdit = isMeAuthor || !task.user_id || isClassStaffUser(task.class_name);
       if (!canEdit) {
         const authorNickText = (task.author_name && task.author_name.trim()) ? task.author_name : (task.author_nick || getAuthorNick(task.user_id));
         showAuthorOnlyNotice(authorNickText);
@@ -6901,6 +7300,74 @@
       return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
     }
 
+    let pendingCommentPhoto = null;
+
+    function _parseCommentPhotoTag(rawText) {
+      const s = String(rawText || '').trim();
+      const matchId = s.match(/^\[PHOTO:(\d+)\]\s*(.*)$/s);
+      if (matchId) {
+        return { isPhoto: true, matId: Number(matchId[1]) || 0, caption: String(matchId[2] || '').trim() };
+      }
+      if (s.startsWith('[PHOTO]') || s.startsWith('📷')) {
+        const clean = s.replace(/^\[PHOTO\]\s*/i, '').replace(/^📷\s*/, '').trim();
+        return { isPhoto: true, matId: 0, caption: clean };
+      }
+      return { isPhoto: false, matId: 0, caption: s };
+    }
+
+    function clearPendingCommentPhoto() {
+      if (pendingCommentPhoto?.previewUrl && String(pendingCommentPhoto.previewUrl).startsWith('blob:')) {
+        try { URL.revokeObjectURL(pendingCommentPhoto.previewUrl); } catch (e) {}
+      }
+      pendingCommentPhoto = null;
+      const wrap = document.getElementById('comment-photo-preview-wrap');
+      const img = document.getElementById('comment-photo-preview-img');
+      const sz = document.getElementById('comment-photo-preview-size');
+      const inp = document.getElementById('comment-photo-input');
+      if (wrap) wrap.classList.add('hidden');
+      if (img) img.removeAttribute('src');
+      if (sz) sz.textContent = '0 КБ';
+      if (inp) inp.value = '';
+    }
+
+    async function setPendingCommentPhotoFile(file) {
+      if (!file) return false;
+      if (!isSupportedImageFile(file)) {
+        showToast('Выберите изображение (JPG, PNG, WebP)', 'warning');
+        return false;
+      }
+      const res = await compressImageToJpegFile(file, PHOTO_MAX_DIM, PHOTO_JPEG_QUALITY);
+      if (!res.file) {
+        showToast('Не удалось обработать изображение', 'warning');
+        return false;
+      }
+      if (!res.compressed && res.sizeBytes > MAX_DOC_FILE_BYTES) {
+        if (res.previewUrl) URL.revokeObjectURL(res.previewUrl);
+        showToast('Размер изображения превышает 10 МБ', 'warning');
+        return false;
+      }
+      clearPendingCommentPhoto();
+      const sizeStr = res.sizeBytes < 1024 * 1024
+        ? `${Math.max(1, Math.round(res.sizeBytes / 1024))} КБ`
+        : `${(res.sizeBytes / (1024 * 1024)).toFixed(1)} МБ`;
+      pendingCommentPhoto = { file: res.file, previewUrl: res.previewUrl, sizeText: sizeStr };
+      const wrap = document.getElementById('comment-photo-preview-wrap');
+      const img = document.getElementById('comment-photo-preview-img');
+      const sz = document.getElementById('comment-photo-preview-size');
+      if (img && res.previewUrl) img.src = res.previewUrl;
+      if (sz) sz.textContent = sizeStr;
+      if (wrap) wrap.classList.remove('hidden');
+      soundFx?.playSuccess?.();
+      return true;
+    }
+
+    async function handleCommentPhotoSelected(input) {
+      const file = input?.files?.[0];
+      if (!file) return;
+      await setPendingCommentPhotoFile(file);
+      if (input) input.value = '';
+    }
+
     function _renderDiscussionRowHtml(t) {
       const cnt = Number(t.comments_count) || 0;
       const unread = getUnreadCommentsForTask(t);
@@ -6915,10 +7382,9 @@
         const shortAuthor = (lc.user_id && Number(lc.user_id) === Number(userId))
           ? 'Вы'
           : (String(lc.author_name || '').trim().split(/\s+/)[0] || 'Ученик');
-        const rawTxt = String(lc.text || '').trim();
-        const isPhotoMsg = Boolean(lc.has_photo || rawTxt.startsWith('[PHOTO]') || rawTxt.startsWith('📷'));
-        const cleanTxt = rawTxt.replace(/^\[PHOTO\]\s*/i, '').replace(/^📷\s*/, '').trim();
-        const msgBody = isPhotoMsg ? (cleanTxt ? `📷 ${cleanTxt}` : '📷 Фото') : rawTxt;
+        const parsedPhoto = _parseCommentPhotoTag(lc.text || '');
+        const isPhotoMsg = Boolean(lc.has_photo || parsedPhoto.isPhoto);
+        const msgBody = isPhotoMsg ? (parsedPhoto.caption ? `📷 ${parsedPhoto.caption}` : '📷 Фото') : parsedPhoto.caption;
         const previewTextCls = unread > 0
           ? 'text-[13px] font-medium text-slate-900 dark:text-white truncate flex-1 min-w-0'
           : 'text-[13px] font-normal text-slate-500 dark:text-sky-100/65 truncate flex-1 min-w-0';
@@ -6993,6 +7459,7 @@
       soundFx.playOpen();
       if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
 
+      clearPendingCommentPhoto();
       activeCommentTaskId = taskId;
       const task = (allTasks || []).find(t => t.id === taskId);
       const modal = document.getElementById('comments-modal');
@@ -7154,6 +7621,7 @@
 
     function closeCommentsDrawer() {
       soundFx.playClose();
+      clearPendingCommentPhoto();
       const modal = document.getElementById('comments-modal');
       if (modal) {
         modal.classList.add('hidden');
@@ -7222,7 +7690,7 @@
               user_id: lastC.user_id,
               author_name: lastC.author_name || lastC.author_nick || '',
               text: lcText,
-              has_photo: Boolean(lastC.has_photo || lcText.startsWith('[PHOTO]') || lcText.startsWith('📷')),
+              has_photo: Boolean(lastC.has_photo || lcText.startsWith('[PHOTO]') || lcText.startsWith('[PHOTO:') || lcText.startsWith('📷')),
               created_at: lastC.created_at || ''
             };
           } else {
@@ -7247,12 +7715,21 @@
           return;
         }
 
+        const activeCmtTask = (allTasks || []).find(t => Number(t.id) === Number(activeCommentTaskId));
         container.innerHTML = comments.map(c => {
           const isMyComment = Boolean(c.user_id && c.user_id == userId);
-          const canDelete = isMyComment || isAdminUser();
+          const canDelete = isMyComment || isClassStaffUser(activeCmtTask?.class_name);
           const authorTitle = c.author_name || c.author_nick || (c.user_id ? `Ученик #${c.user_id}` : 'Одноклассник');
           const timeStr = formatCommentTime(c.created_at);
-          const safeText = escapeHtml(c.text || '');
+          const parsedCmt = _parseCommentPhotoTag(c.text || '');
+          const safeText = escapeHtml(parsedCmt.caption || '');
+          const rawImgUrl = parsedCmt.matId > 0 ? sanitizeMediaUrl(withMediaToken(`/api/materials/${parsedCmt.matId}`), '') : '';
+          const thumbImgUrl = rawImgUrl ? sanitizeMediaUrl(getMaterialThumbUrl(rawImgUrl), rawImgUrl) : '';
+          const photoHtml = rawImgUrl
+            ? `<button type="button" data-url="${escapeHtml(rawImgUrl)}" data-uid="${Number(c.user_id) || 0}" data-mid="${parsedCmt.matId}" onclick="openPhotoViewer(this.dataset.url, Number(this.dataset.uid), Number(this.dataset.mid))" class="block mt-1 mb-1 rounded-xl overflow-hidden bg-slate-900/20 active:scale-[0.98] transition focus:outline-none">
+                 <img src="${escapeHtml(thumbImgUrl)}" alt="Фото" class="max-h-52 max-w-full rounded-xl object-cover" loading="lazy" decoding="async" />
+               </button>`
+            : '';
           const avatarHTML = renderAvatarElement(c.user_id, 'w-6 h-6 text-[10px]');
 
           return `
@@ -7273,7 +7750,8 @@
                     ` : ''}
                   </div>
                 </div>
-                <p class="text-xs text-slate-800 dark:text-slate-200 break-words leading-relaxed">${safeText}</p>
+                ${photoHtml}
+                ${safeText ? `<p class="text-xs text-slate-800 dark:text-slate-200 break-words leading-relaxed">${safeText}</p>` : ''}
               </div>
             </div>
           `;
@@ -7300,7 +7778,8 @@
       if (!input) return;
 
       const text = input.value.trim();
-      if (!text) {
+      const hasPhoto = Boolean(pendingCommentPhoto?.file);
+      if (!text && !hasPhoto) {
         if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred('warning');
         return;
       }
@@ -7309,23 +7788,38 @@
       submitBtn.classList.add('opacity-50');
 
       try {
-        const payload = {
-          user_id: Number(userId) || 0,
-          text: text,
-          author_name: userName || '',
-          author_nick: userNick || ''
-        };
+        let resp;
+        if (hasPhoto) {
+          const fd = new FormData();
+          fd.append('user_id', String(Number(userId) || 0));
+          fd.append('photo', pendingCommentPhoto.file);
+          fd.append('caption', text);
+          fd.append('author_name', userName || '');
+          fd.append('author_nick', userNick || '');
+          resp = await fetch(`/api/tasks/${activeCommentTaskId}/comments/photo`, {
+            method: 'POST',
+            body: fd
+          });
+        } else {
+          const payload = {
+            user_id: Number(userId) || 0,
+            text: text,
+            author_name: userName || '',
+            author_nick: userNick || ''
+          };
 
-        const resp = await fetch(`/api/tasks/${activeCommentTaskId}/comments`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
+          resp = await fetch(`/api/tasks/${activeCommentTaskId}/comments`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+        }
 
         if (!resp.ok) throw new Error('Ошибка отправки комментария');
-        const resData = await resp.json();
+        await resp.json();
 
         input.value = '';
+        if (hasPhoto) clearPendingCommentPhoto();
         soundFx.playSuccess();
         if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
 
@@ -8382,8 +8876,12 @@
           return;
         }
         const data = await res.json();
-        if (Array.isArray(data?.available_classes) && data.available_classes.length > 0) {
+        if (Array.isArray(data?.available_classes)) {
           availableClasses = data.available_classes;
+        }
+        if (data?.bot_username) {
+          botUsername = String(data.bot_username).trim().replace(/^@+/, '') || 'my_hw_manager_bot';
+          updateBotLinksUI();
         }
         if (typeof data?.phone_verification_enabled === 'boolean') {
           phoneVerificationEnabled = data.phone_verification_enabled;
@@ -8392,11 +8890,13 @@
         if (!data?.authenticated) {
           clearVerifiedProfileCache(true);
           userId = Number(tgUser?.id || 0);
+          userClassName = '';
           userAuthenticated = Boolean(userId > 0);
           userVerified = false;
           userHasPhone = false;
           pendingAccessRequest = null;
           allTasks = [];
+          updateClassContextUI();
           renderTasks?.();
           showAuthGate(userId > 0 ? 'verify' : 'weblogin');
           return;
@@ -8409,11 +8909,13 @@
         userAuthenticated = true;
         userId = Number(data.user_id || userId || 0);
         if (data.role) userRole = data.role;
-        if (data.full_name && userName === 'Ученик') userName = data.full_name;
-        if (data.telegram_nick && (!userNick || userNick === '@ученик')) userNick = data.telegram_nick;
+        if (data.full_name) userName = data.full_name;
+        if ('telegram_nick' in data) {
+          userNick = data.telegram_nick || (tgUser?.first_name ? `@${tgUser.first_name}` : `ID ${userId}`);
+        }
         userVerified = Boolean(data.is_verified);
         userHasPhone = Boolean(data.has_phone);
-        if (data.class_name) userClassName = data.class_name;
+        userClassName = data.class_name ? String(data.class_name) : '';
         pendingAccessRequest = data.pending_request || null;
         if (typeof data.media_token === 'string') hwMediaToken = data.media_token;
 
@@ -8425,6 +8927,7 @@
         if (!userVerified) {
           clearVerifiedProfileCache();
           allTasks = [];
+          updateClassContextUI();
           renderTasks?.();
           showAuthGate('verify');
           return;
@@ -8440,6 +8943,7 @@
           const warmed = hydrateTasksFromCache();
           loadTasks({ initial: warmed });
           loadLeaderboard?.();
+          loadClassSchedule?.();
           restoreDraftState?.();
           if (typeof initAnalyticsTracker === 'function') initAnalyticsTracker();
         } else if (prevMediaTok !== hwMediaToken && typeof renderTasks === 'function') {
@@ -8544,8 +9048,8 @@
       'НДП':    'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700',
     };
 
-    const SCHEDULE_DAY_LABELS = ['Пн','Вт','Ср','Чт','Пт'];
-    const SCHEDULE_DAY_FULL   = ['Понедельник','Вторник','Среда','Четверг','Пятница'];
+    const SCHEDULE_DAY_LABELS = ['Пн','Вт','Ср','Чт','Пт','Сб'];
+    const SCHEDULE_DAY_FULL   = ['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
 
     const SCHEDULE_TEACHERS = {
       'СР': 'С. Р.',
@@ -8563,23 +9067,196 @@
 
     let currentScheduleView = 'today';
 
+    let classSchedulesMap = {};
+    let scheduleFetchInFlight = false;
+    let scheduleEditorState = null;
+    let scheduleEditorDay = 0;
+
+    function escapeJsArg(str) {
+      return escapeHtml(String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+    }
+
+    function _normalizeScheduleSlot(item) {
+      if (!item) return null;
+      if (typeof item === 'string') {
+        const s = item.trim();
+        return s ? { s, t: '', r: '', pair: false } : null;
+      }
+      if (typeof item === 'object') {
+        const s = String(item.s || item.subject || item.name || '').trim();
+        if (!s) return null;
+        return {
+          s,
+          t: String(item.t || item.teacher || '').trim(),
+          r: String(item.r || item.room || '').trim(),
+          pair: Boolean(item.pair),
+        };
+      }
+      return null;
+    }
+
+    function _normalizeClassScheduleModel(cls, rawSchedule) {
+      const dayNameToIdx = {
+        '0': 0, 'пн': 0, 'понедельник': 0, 'mon': 0, 'monday': 0,
+        '1': 1, 'вт': 1, 'вторник': 1, 'tue': 1, 'tuesday': 1,
+        '2': 2, 'ср': 2, 'среда': 2, 'wed': 2, 'wednesday': 2,
+        '3': 3, 'чт': 3, 'четверг': 3, 'thu': 3, 'thursday': 3,
+        '4': 4, 'пт': 4, 'пятница': 4, 'fri': 4, 'friday': 4,
+        '5': 5, 'сб': 5, 'суббота': 5, 'sat': 5, 'saturday': 5,
+      };
+      const daysObj = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [] };
+      let times = SCHEDULE_TIMES;
+      let hasCustomSlots = false;
+
+      const rawDays = rawSchedule && typeof rawSchedule.days === 'object' ? rawSchedule.days : null;
+      if (rawDays) {
+        if (Array.isArray(rawDays.times) && rawDays.times.length > 0) {
+          times = rawDays.times.map((x, idx) => ({
+            start: String(x?.start || SCHEDULE_TIMES[idx]?.start || ''),
+            end: String(x?.end || SCHEDULE_TIMES[idx]?.end || ''),
+          }));
+        }
+        const slotsSrc = (rawDays.slots && typeof rawDays.slots === 'object' && !Array.isArray(rawDays.slots))
+          ? rawDays.slots
+          : rawDays;
+        Object.entries(slotsSrc).forEach(([k, val]) => {
+          const idx = dayNameToIdx[String(k || '').trim().toLowerCase()];
+          if (idx === undefined || !Array.isArray(val)) return;
+          const cleanSlots = val.map((slot) => _normalizeScheduleSlot(slot));
+          if (cleanSlots.some(Boolean)) hasCustomSlots = true;
+          daysObj[idx] = cleanSlots;
+        });
+      }
+
+      const rawPhoto = String(rawSchedule?.photo_url || '').trim();
+      const photoUrl = rawPhoto ? sanitizeMediaUrl(rawPhoto, '') : '';
+      const hasAnyCustom = Boolean(rawSchedule && (hasCustomSlots || photoUrl));
+
+      if (!hasAnyCustom && cls === '10-А') {
+        const cloned = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [] };
+        for (let d = 0; d < 5; d++) cloned[d] = (SCHEDULE_DATA[d] || []).map((x) => x ? { ...x } : null);
+        return {
+          cls,
+          hasSchedule: true,
+          isBuiltin: true,
+          hasSaturday: false,
+          days: cloned,
+          times: SCHEDULE_TIMES,
+          photoUrl: '/static/schedule_10a.webp',
+        };
+      }
+
+      const hasSaturday = Array.isArray(daysObj[5]) && daysObj[5].some(Boolean);
+      return {
+        cls,
+        hasSchedule: hasCustomSlots,
+        isBuiltin: false,
+        hasSaturday,
+        days: daysObj,
+        times,
+        photoUrl,
+      };
+    }
+
+    function getActiveScheduleModel(targetClass = null) {
+      const cls = String(targetClass || getEffectiveClassName() || '').trim();
+      if (!cls) {
+        return { cls: '', hasSchedule: false, isBuiltin: false, hasSaturday: false, days: {0:[],1:[],2:[],3:[],4:[],5:[]}, times: SCHEDULE_TIMES, photoUrl: '' };
+      }
+      const entry = classSchedulesMap[cls];
+      if (entry && 'schedule' in entry) {
+        return _normalizeClassScheduleModel(cls, entry.schedule);
+      }
+      return _normalizeClassScheduleModel(cls, null);
+    }
+
+    async function loadClassSchedule(force = false) {
+      if (!userAuthenticated || !userVerified || userId <= 0) return null;
+      const cls = getEffectiveClassName();
+      if (!cls) return null;
+
+      if (!classSchedulesMap[cls]) {
+        try {
+          const cachedRaw = localStorage.getItem(getScheduleCacheKey());
+          if (cachedRaw) {
+            const parsed = JSON.parse(cachedRaw);
+            classSchedulesMap[cls] = { loaded: false, schedule: parsed || null };
+          }
+        } catch (e) {}
+      }
+
+      if (!force && classSchedulesMap[cls]?.loaded) {
+        updateScheduleQuickSummary();
+        return getActiveScheduleModel(cls);
+      }
+      if (scheduleFetchInFlight && !force) return getActiveScheduleModel(cls);
+
+      scheduleFetchInFlight = true;
+      try {
+        const res = await fetch(`/api/schedule?user_id=${encodeURIComponent(userId)}&class_name=${encodeURIComponent(cls)}`, {
+          cache: 'no-store'
+        });
+        if (!res.ok) return getActiveScheduleModel(cls);
+        const data = await res.json();
+        const srvCls = data.class_name || cls;
+        classSchedulesMap[srvCls] = { loaded: true, schedule: data.schedule || null };
+        try {
+          localStorage.setItem(`hw_cache_schedule_${userId || 0}_${srvCls}`, JSON.stringify(data.schedule || null));
+        } catch (e) {}
+        updateScheduleQuickSummary();
+        if (typeof renderAddSubjectGrid === 'function') renderAddSubjectGrid();
+        if (activeAppTab === 'schedule') {
+          setScheduleView(currentScheduleView || 'today', { silent: true });
+        }
+        return getActiveScheduleModel(srvCls);
+      } catch (e) {
+        return getActiveScheduleModel(cls);
+      } finally {
+        scheduleFetchInFlight = false;
+      }
+    }
+
+    function resolveScheduleSubjectCode(s) {
+      const clean = (s || '').trim();
+      if (!clean) return '';
+      const norm = clean.toLowerCase().replace(/[^a-zа-яё0-9]/gi, '');
+      const keyMap = {
+        math: 'Мат', physics: 'Физ', chem: 'Хим', bio: 'Био', geo: 'Геог',
+        ivt: 'ИВТ', english: 'Ая', uzbek: 'Уя', ril: 'РиЛ', history: 'Ист',
+        project: 'Пд', pe: 'Ф-ра', oratory: 'Ор.иск.', shu: 'ШУ', ndp: 'НДП'
+      };
+      const cKey = (typeof getSubjectCanonicalKey === 'function') ? getSubjectCanonicalKey(norm) : '';
+      return keyMap[cKey] || clean;
+    }
+
     function getScheduleSubjectMeta(s) {
       const metas = {
-        'Мат':    { name: 'Математика',            icon: ICONS.algebra,  bg: 'bg-blue-500/15 dark:bg-blue-500/25',    text: 'text-blue-600 dark:text-blue-400',      border: 'border-blue-500/30' },
-        'Физ':    { name: 'Физика',                icon: ICONS.physics,  bg: 'bg-amber-500/15 dark:bg-amber-500/25',  text: 'text-amber-600 dark:text-amber-400',    border: 'border-amber-500/30' },
-        'ИВТ':    { name: 'Информатика (ИВТ)',     icon: ICONS.ivt,      bg: 'bg-cyan-500/15 dark:bg-cyan-500/25',    text: 'text-cyan-600 dark:text-cyan-400',      border: 'border-cyan-500/30' },
-        'Ая':     { name: 'Английский язык',       icon: ICONS.english,  bg: 'bg-sky-500/15 dark:bg-sky-500/25',      text: 'text-sky-600 dark:text-sky-400',        border: 'border-sky-500/30' },
-        'Уя':     { name: 'Узбекский язык',        icon: ICONS.uzbek,    bg: 'bg-emerald-500/15 dark:bg-emerald-500/25', text: 'text-emerald-600 dark:text-emerald-400', border: 'border-emerald-500/30' },
-        'РиЛ':    { name: 'Русский язык и Лит.',   icon: ICONS.ril,      bg: 'bg-rose-500/15 dark:bg-rose-500/25',    text: 'text-rose-600 dark:text-rose-400',      border: 'border-rose-500/30' },
-        'Ист':    { name: 'История',               icon: ICONS.history,  bg: 'bg-orange-500/15 dark:bg-orange-500/25',text: 'text-orange-600 dark:text-orange-400',  border: 'border-orange-500/30' },
-        'Пд':     { name: 'Проектная деятельность', icon: ICONS.project, bg: 'bg-teal-500/15 dark:bg-teal-500/25',    text: 'text-teal-600 dark:text-teal-400',      border: 'border-teal-500/30' },
-        'Ф-ра':   { name: 'Физкультура',           icon: ICONS.pe,       bg: 'bg-red-500/15 dark:bg-red-500/25',      text: 'text-red-600 dark:text-red-400',        border: 'border-red-500/30' },
-        'Ор.иск.':{ name: 'Ораторское искусство',  icon: ICONS.speech,   bg: 'bg-fuchsia-500/15 dark:bg-fuchsia-500/25', text: 'text-fuchsia-600 dark:text-fuchsia-400', border: 'border-fuchsia-500/30' },
-        'ШУ':     { name: 'Школа успеха (ШУ)',     icon: ICONS.shu,      bg: 'bg-indigo-500/15 dark:bg-indigo-500/25',text: 'text-indigo-600 dark:text-indigo-400',  border: 'border-indigo-500/30' },
-        'НДП':    { name: 'НДП',                   icon: ICONS.ndp,      bg: 'bg-slate-500/15 dark:bg-slate-500/25',  text: 'text-slate-600 dark:text-slate-400',    border: 'border-slate-500/30' },
+        'Мат':    { name: 'Математика',            icon: ICONS.algebra,   bg: 'bg-blue-500/15 dark:bg-blue-500/25',    text: 'text-blue-600 dark:text-blue-400',      border: 'border-blue-500/30' },
+        'Алг':    { name: 'Алгебра',               icon: ICONS.algebra,   bg: 'bg-blue-500/15 dark:bg-blue-500/25',    text: 'text-blue-600 dark:text-blue-400',      border: 'border-blue-500/30' },
+        'Геом':   { name: 'Геометрия',             icon: ICONS.algebra,   bg: 'bg-blue-500/15 dark:bg-blue-500/25',    text: 'text-blue-600 dark:text-blue-400',      border: 'border-blue-500/30' },
+        'Физ':    { name: 'Физика',                icon: ICONS.physics,   bg: 'bg-amber-500/15 dark:bg-amber-500/25',  text: 'text-amber-600 dark:text-amber-400',    border: 'border-amber-500/30' },
+        'Хим':    { name: 'Химия',                 icon: ICONS.chemistry, bg: 'bg-emerald-500/15 dark:bg-emerald-500/25', text: 'text-emerald-600 dark:text-emerald-400', border: 'border-emerald-500/30' },
+        'Био':    { name: 'Биология',              icon: ICONS.biology,   bg: 'bg-lime-500/15 dark:bg-lime-500/25',    text: 'text-lime-600 dark:text-lime-400',      border: 'border-lime-500/30' },
+        'Геог':   { name: 'География',             icon: ICONS.geography, bg: 'bg-teal-500/15 dark:bg-teal-500/25',    text: 'text-teal-600 dark:text-teal-400',      border: 'border-teal-500/30' },
+        'ИВТ':    { name: 'Информатика (ИВТ)',     icon: ICONS.ivt,       bg: 'bg-cyan-500/15 dark:bg-cyan-500/25',    text: 'text-cyan-600 dark:text-cyan-400',      border: 'border-cyan-500/30' },
+        'Ая':     { name: 'Английский язык',       icon: ICONS.english,   bg: 'bg-sky-500/15 dark:bg-sky-500/25',      text: 'text-sky-600 dark:text-sky-400',        border: 'border-sky-500/30' },
+        'Уя':     { name: 'Узбекский язык',        icon: ICONS.uzbek,     bg: 'bg-emerald-500/15 dark:bg-emerald-500/25', text: 'text-emerald-600 dark:text-emerald-400', border: 'border-emerald-500/30' },
+        'РиЛ':    { name: 'Русский язык и Лит.',   icon: ICONS.ril,       bg: 'bg-rose-500/15 dark:bg-rose-500/25',    text: 'text-rose-600 dark:text-rose-400',      border: 'border-rose-500/30' },
+        'Ист':    { name: 'История',               icon: ICONS.history,   bg: 'bg-orange-500/15 dark:bg-orange-500/25',text: 'text-orange-600 dark:text-orange-400',  border: 'border-orange-500/30' },
+        'Пд':     { name: 'Проектная деятельность', icon: ICONS.project,  bg: 'bg-teal-500/15 dark:bg-teal-500/25',    text: 'text-teal-600 dark:text-teal-400',      border: 'border-teal-500/30' },
+        'Ф-ра':   { name: 'Физкультура',           icon: ICONS.pe,        bg: 'bg-red-500/15 dark:bg-red-500/25',      text: 'text-red-600 dark:text-red-400',        border: 'border-red-500/30' },
+        'Ор.иск.':{ name: 'Ораторское искусство',  icon: ICONS.speech,    bg: 'bg-fuchsia-500/15 dark:bg-fuchsia-500/25', text: 'text-fuchsia-600 dark:text-fuchsia-400', border: 'border-fuchsia-500/30' },
+        'ШУ':     { name: 'Школа успеха (ШУ)',     icon: ICONS.shu,       bg: 'bg-indigo-500/15 dark:bg-indigo-500/25',text: 'text-indigo-600 dark:text-indigo-400',  border: 'border-indigo-500/30' },
+        'НДП':    { name: 'НДП',                   icon: ICONS.ndp,       bg: 'bg-slate-500/15 dark:bg-white/10',      text: 'text-slate-600 dark:text-slate-300',    border: 'border-slate-500/30' },
       };
-      return metas[s] || {
-        name: s,
+      const clean = (s || '').trim();
+      if (metas[clean]) return metas[clean];
+      const mapped = resolveScheduleSubjectCode(clean);
+      if (mapped && metas[mapped]) {
+        return { ...metas[mapped], name: clean };
+      }
+      return {
+        name: clean || s,
         icon: ICONS.allTasks,
         bg: 'bg-slate-500/15 dark:bg-white/10',
         text: 'text-slate-700 dark:text-slate-300',
@@ -8589,39 +9266,51 @@
 
     function getTodayDayIndex() {
       const jsDay = new Date().getDay(); // 0=вс, 1=пн, ..., 5=пт, 6=сб
-      if (jsDay >= 1 && jsDay <= 5) return jsDay - 1;
-      return -1; // выходные
+      if (jsDay >= 1 && jsDay <= 6) {
+        if (jsDay === 6) {
+          const model = (typeof getActiveScheduleModel === 'function') ? getActiveScheduleModel() : null;
+          return (model && model.hasSaturday) ? 5 : -1;
+        }
+        return jsDay - 1;
+      }
+      return -1;
     }
 
     function updateScheduleQuickSummary() {
       const el = document.getElementById('schedule-quick-summary');
       if (!el) return;
-      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
-      if (cls !== '10-А') {
-        el.innerText = `Класс ${cls}`;
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '';
+      const model = getActiveScheduleModel(cls);
+      if (!model.hasSchedule) {
+        el.innerText = cls ? `Класс ${cls}` : 'Уроки';
         return;
       }
       const pluralLessons = (n) => (n % 10 === 1 && n % 100 !== 11) ? 'урок' : ((n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'урока' : 'уроков');
       const todayIdx = getTodayDayIndex();
-      if (todayIdx >= 0 && SCHEDULE_DATA[todayIdx]) {
-        const count = SCHEDULE_DATA[todayIdx].filter(x => x && x.s).length;
+      if (todayIdx >= 0 && Array.isArray(model.days[todayIdx]) && model.days[todayIdx].some(Boolean)) {
+        const count = model.days[todayIdx].filter(x => x && x.s).length;
         el.innerText = `${SCHEDULE_DAY_LABELS[todayIdx]} · ${count} ${pluralLessons(count)}`;
       } else {
-        const monCount = SCHEDULE_DATA[0].filter(x => x && x.s).length;
+        const monCount = (model.days[0] || []).filter(x => x && x.s).length;
         el.innerText = `Пн · ${monCount} ${pluralLessons(monCount)}`;
       }
     }
 
     function setScheduleView(view, opts = {}) {
       if (!opts?.silent) soundFx.playTab();
+      const model = getActiveScheduleModel();
+      const cls = model.cls || getEffectiveClassName();
+      const hasPhoto = Boolean(model.photoUrl);
+      if (!hasPhoto && view === 'photo') view = 'today';
+      if (!model.hasSaturday && view === 5) view = 'today';
       currentScheduleView = view;
-      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
-      const is10A = (cls === '10-А');
-      const tabs = ['today', 'grid', 0, 1, 2, 3, 4, 'photo'];
+
+      const tabs = ['today', 'grid', 0, 1, 2, 3, 4, 5, 'photo'];
       tabs.forEach(t => {
         const btn = document.getElementById(`sch-tab-${t}`);
         if (!btn) return;
-        if (t === 'photo') btn.classList.toggle('hidden', !is10A);
+        if (t === 'photo') btn.classList.toggle('hidden', !hasPhoto);
+        if (t === 5) btn.classList.toggle('hidden', !model.hasSaturday);
         if (t === view) {
           btn.className = 'py-1.5 px-3 rounded-full text-xs font-bold bg-white text-[#145594] dark:text-slate-950 transition active:scale-95 shrink-0 shadow-xs flex items-center gap-1';
         } else {
@@ -8634,8 +9323,15 @@
       const gridView = document.getElementById('schedule-grid-view');
       const subtitle = document.getElementById('schedule-subtitle');
       const toggleBtn = document.getElementById('btn-toggle-all-view');
+      const photoImg = document.getElementById('schedule-photo-img');
 
-      if (!is10A && view === 'photo') view = 'today';
+      if (photoImg && hasPhoto) {
+        const resolvedPhotoSrc = sanitizeMediaUrl(model.photoUrl, '');
+        if (photoImg.getAttribute('src') !== resolvedPhotoSrc) {
+          photoImg.src = resolvedPhotoSrc;
+        }
+        photoImg.alt = cls ? `Бланк расписания ${cls}` : 'Бланк расписания';
+      }
 
       if (view === 'photo') {
         if (dayView) dayView.classList.add('hidden');
@@ -8662,16 +9358,11 @@
           gridView.classList.add('flex');
         }
         if (subtitle) {
-          if (is10A) {
-            subtitle.innerText = '';
-            subtitle.classList.add('hidden');
-          } else {
-            subtitle.innerText = `Класс ${cls}`;
-            subtitle.classList.remove('hidden');
-          }
+          subtitle.innerText = cls ? `Класс ${cls}` : '';
+          subtitle.classList.toggle('hidden', !cls || model.isBuiltin);
         }
         if (toggleBtn) {
-          toggleBtn.innerHTML = '<span>Бланк</span>';
+          toggleBtn.innerHTML = hasPhoto ? '<span>Бланк</span>' : '<span>По дням</span>';
         }
         renderScheduleGridView();
       } else {
@@ -8695,52 +9386,58 @@
         }
 
         if (subtitle) {
-          if (is10A) {
-            subtitle.innerText = '';
-            subtitle.classList.add('hidden');
-          } else {
-            subtitle.innerText = `Класс ${cls}`;
-            subtitle.classList.remove('hidden');
-          }
+          subtitle.innerText = cls ? `Класс ${cls}` : '';
+          subtitle.classList.toggle('hidden', !cls || model.isBuiltin);
         }
         renderScheduleDayView(targetDay);
       }
-      if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+      if (tg?.HapticFeedback && !opts?.silent) tg.HapticFeedback.impactOccurred('light');
     }
 
     function toggleScheduleMode() {
+      const model = getActiveScheduleModel();
       if (currentScheduleView === 'photo') {
         setScheduleView('grid');
       } else if (currentScheduleView === 'grid') {
-        setScheduleView('today');
+        setScheduleView(model.photoUrl ? 'photo' : 'today');
       } else {
         setScheduleView('grid');
       }
     }
 
     function openSchedulePhotoFullscreen() {
+      const model = getActiveScheduleModel();
+      if (!model.photoUrl) {
+        showToast('Бланк расписания ещё не загружен', 'info');
+        return;
+      }
       if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
-      // Открываем фото расписания в нашем полноэкранном зумируемом просмотрщике
-      openPhotoViewer('/static/schedule_10a.webp', 0);
+      openPhotoViewer(sanitizeMediaUrl(model.photoUrl), 0);
     }
 
     function renderScheduleDayView(dayIdx) {
       const container = document.getElementById('schedule-day-view');
       if (!container) return;
-      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
-      if (cls !== '10-А') {
+      const model = getActiveScheduleModel();
+      const cls = model.cls || getEffectiveClassName();
+      if (!model.hasSchedule) {
+        const isStaff = isClassStaffUser(cls);
         container.innerHTML = `
-          <div class="text-center py-12 px-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.05] text-slate-500 dark:text-sky-100/75 space-y-2">
-            <p class="text-sm font-extrabold text-slate-800 dark:text-white">Расписание для класса ${escapeHtml(cls)} пока не добавлено</p>
-            <p class="text-xs leading-relaxed">Сейчас в портале доступно встроенное расписание только для 10-А. Все домашние задания вашего класса работают в обычном режиме.</p>
+          <div class="text-center py-10 px-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.05] text-slate-500 dark:text-sky-100/75 space-y-3">
+            <p class="text-sm font-extrabold text-slate-800 dark:text-white">Расписание для класса ${escapeHtml(cls || '—')} пока не заполнено</p>
+            <p class="text-xs leading-relaxed">Домашние задания вашего класса уже работают. ${isStaff ? 'Вы можете заполнить сетку уроков или загрузить фото бланка прямо сейчас.' : 'Староста класса или администратор скоро добавят расписание уроков.'}</p>
+            <div class="flex items-center justify-center gap-2 flex-wrap pt-1">
+              ${model.photoUrl ? `<button type="button" onclick="setScheduleView('photo')" class="px-4 py-2 rounded-full bg-white dark:bg-white/[0.10] text-[#2077cf] dark:text-sky-300 text-xs font-bold active:scale-95 transition">📷 Открыть бланк</button>` : ''}
+              ${isStaff ? `<button type="button" onclick="openScheduleEditorModal()" class="px-4 py-2 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold active:scale-95 transition shadow-xs">✏️ Заполнить расписание</button>` : ''}
+            </div>
           </div>`;
         return;
       }
-      const slots = SCHEDULE_DATA[dayIdx] || [];
+      const slots = model.days[dayIdx] || [];
+      const timesArr = model.times || SCHEDULE_TIMES;
       const isToday = dayIdx === getTodayDayIndex();
       const list = [];
 
-      // Текущее время в минутах для живого статуса урока
       const now = new Date();
       const currentMinutes = now.getHours() * 60 + now.getMinutes();
 
@@ -8753,9 +9450,9 @@
       for (let i = 0; i < slots.length; i++) {
         const item = slots[i];
         if (!item) continue;
-        const time = SCHEDULE_TIMES[i] || { start: '', end: '' };
+        const time = timesArr[i] || SCHEDULE_TIMES[i] || { start: '', end: '' };
         if (item.pair) {
-          const nextTime = SCHEDULE_TIMES[i + 1] || time;
+          const nextTime = timesArr[i + 1] || SCHEDULE_TIMES[i + 1] || time;
           list.push({
             numLabel: `${i + 1}–${i + 2}`,
             start: time.start,
@@ -8786,6 +9483,7 @@
             </div>
             <p class="text-sm font-bold text-slate-800 dark:text-white">В этот день уроков нет</p>
             <p class="text-xs text-slate-500 dark:text-sky-100/70 mt-1">Отдыхайте и готовьтесь к следующему дню</p>
+            ${isClassStaffUser(cls) ? `<button type="button" onclick="openScheduleEditorModal(${dayIdx})" class="mt-3 px-4 py-2 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold active:scale-95 transition">✏️ Добавить уроки</button>` : ''}
           </div>`;
         return;
       }
@@ -8805,12 +9503,14 @@
               <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">${SCHEDULE_DAY_FULL[dayIdx]}</h3>
               ${isToday ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#2077cf] text-white">Сегодня</span>' : ''}
             </div>
-            <p class="text-[11px] text-slate-500 dark:text-sky-100/70 mt-0.5 font-mono tabular-nums">${totalLessons} ${formatPlural(totalLessons, 'урок', 'урока', 'уроков')} · ${firstLessonStart}–${lastLessonEnd}</p>
+            <p class="text-[11px] text-slate-500 dark:text-sky-100/70 mt-0.5 font-mono tabular-nums">${totalLessons} ${formatPlural(totalLessons, 'урок', 'урока', 'уроков')}${firstLessonStart && lastLessonEnd ? ` · ${firstLessonStart}–${lastLessonEnd}` : ''}</p>
           </div>
-          <button onclick="openSchedulePhotoFullscreen()" class="px-3 py-1.5 rounded-full bg-[#eef3fa] dark:bg-white/[0.10] hover:bg-[#2077cf] hover:text-white text-[#145594] dark:text-white text-[11px] font-semibold flex items-center gap-1.5 active:scale-95 transition shrink-0">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-3.5 h-3.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-            <span>Бланк</span>
-          </button>
+          ${model.photoUrl ? `
+            <button onclick="openSchedulePhotoFullscreen()" class="px-3 py-1.5 rounded-full bg-[#eef3fa] dark:bg-white/[0.10] hover:bg-[#2077cf] hover:text-white text-[#145594] dark:text-white text-[11px] font-semibold flex items-center gap-1.5 active:scale-95 transition shrink-0">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-3.5 h-3.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Бланк</span>
+            </button>
+          ` : ''}
         </div>
 
         <!-- Единый чистый список уроков -->
@@ -8850,7 +9550,7 @@
         if (teacherStr) metaParts.push(teacherStr);
 
         html += `
-          <div onclick="openScheduleSubjectTasks('${les.s}', '${escapeHtml(meta.name)}', '${les.t || ''}', '${les.r || ''}')" class="${rowStyle} px-3.5 py-3 transition cursor-pointer active:scale-[0.99] group">
+          <div onclick="openScheduleSubjectTasks('${escapeJsArg(les.s)}', '${escapeJsArg(meta.name)}', '${escapeJsArg(les.t || '')}', '${escapeJsArg(les.r || '')}')" class="${rowStyle} px-3.5 py-3 transition cursor-pointer active:scale-[0.99] group">
             <div class="flex items-center gap-3">
               <!-- Время урока -->
               <div class="w-[42px] flex flex-col items-start justify-center shrink-0">
@@ -8927,13 +9627,14 @@
     };
 
     function getSubjectCanonicalKey(normVal) {
-      if (!normVal) return '';
+      const nv = String(normVal || '').toLowerCase().replace(/[^a-zа-яё0-9]/gi, '');
+      if (!nv) return '';
       for (const [key, aliases] of Object.entries(SUBJECT_CANONICAL_GROUPS)) {
-        if (aliases.includes(normVal)) return key;
+        if (aliases.includes(nv)) return key;
       }
-      if (normVal.length >= 4) {
+      if (nv.length >= 4) {
         for (const [key, aliases] of Object.entries(SUBJECT_CANONICAL_GROUPS)) {
-          if (aliases.some(a => a.length >= 4 && (normVal.includes(a) || a.includes(normVal)))) {
+          if (aliases.some(a => a.length >= 4 && (nv.includes(a) || a.includes(nv)))) {
             return key;
           }
         }
@@ -9139,7 +9840,7 @@
     // 📊 ИНТЕРАКТИВНАЯ СЕТКА ВСЕЙ НЕДЕЛИ + АССОЦИАТИВНАЯ 2D-ГРАФИКА
     // ========================================================
     function getGridSubjectStyle(s) {
-      const clean = (s || '').trim();
+      const clean = resolveScheduleSubjectCode(s);
       switch (clean) {
         case 'Ист':
           return 'bg-amber-500/[0.14] dark:bg-amber-500/[0.17] text-amber-900 dark:text-amber-200 hover:bg-amber-500/22';
@@ -9147,6 +9848,7 @@
           return 'bg-purple-500/[0.14] dark:bg-purple-500/[0.18] text-purple-900 dark:text-purple-200 hover:bg-purple-500/22';
         case 'ШУ':
         case 'Уя':
+        case 'Хим':
           return 'bg-emerald-500/[0.14] dark:bg-emerald-500/[0.17] text-emerald-900 dark:text-emerald-200 hover:bg-emerald-500/22';
         case 'Мат':
           return 'bg-blue-500/[0.14] dark:bg-blue-500/[0.18] text-blue-900 dark:text-blue-200 hover:bg-blue-500/22';
@@ -9160,8 +9862,11 @@
           return 'bg-red-500/[0.14] dark:bg-red-500/[0.18] text-red-900 dark:text-red-200 hover:bg-red-500/22';
         case 'Ор.иск.':
           return 'bg-fuchsia-500/[0.14] dark:bg-fuchsia-500/[0.18] text-fuchsia-900 dark:text-fuchsia-200 hover:bg-fuchsia-500/22';
+        case 'Био':
+          return 'bg-lime-500/[0.14] dark:bg-lime-500/[0.18] text-lime-900 dark:text-lime-200 hover:bg-lime-500/22';
         case 'Пд':
         case 'ПД':
+        case 'Геог':
           return 'bg-teal-500/[0.14] dark:bg-teal-500/[0.18] text-teal-900 dark:text-teal-200 hover:bg-teal-500/22';
         case 'НДП':
           return 'bg-indigo-500/[0.14] dark:bg-indigo-500/[0.18] text-indigo-900 dark:text-indigo-200 hover:bg-indigo-500/22';
@@ -9171,7 +9876,7 @@
     }
 
     function getScheduleSubjectArtSVG(s) {
-      const clean = (s || '').trim();
+      const clean = resolveScheduleSubjectCode(s);
       switch (clean) {
         case 'Физ': // Атом и орбиты + молния энергии
           return `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-full h-full">
@@ -9267,18 +9972,22 @@
     function renderScheduleGridView() {
       const container = document.getElementById('schedule-grid-table-container');
       if (!container) return;
-      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
-      if (cls !== '10-А') {
+      const model = getActiveScheduleModel();
+      const cls = model.cls || getEffectiveClassName();
+      if (!model.hasSchedule) {
+        const isStaff = isClassStaffUser(cls);
         container.innerHTML = `
-          <div class="text-center py-12 px-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.05] text-slate-500 dark:text-sky-100/75">
-            <p class="text-sm font-extrabold text-slate-800 dark:text-white">Сетка расписания для класса ${escapeHtml(cls)} ещё не загружена</p>
+          <div class="text-center py-10 px-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.05] text-slate-500 dark:text-sky-100/75 space-y-3">
+            <p class="text-sm font-extrabold text-slate-800 dark:text-white">Сетка расписания для класса ${escapeHtml(cls || '—')} пока не добавлена</p>
+            ${isStaff ? `<button type="button" onclick="openScheduleEditorModal()" class="px-4 py-2 rounded-full bg-[#2077cf] hover:bg-[#1a66b5] text-white text-xs font-bold active:scale-95 transition">✏️ Заполнить сетку</button>` : ''}
           </div>`;
         return;
       }
 
       const todayIdx = getTodayDayIndex();
-      const dayNames = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт'];
-      const maxCols = Math.max(7, ...dayNames.map((_, idx) => (Array.isArray(SCHEDULE_DATA[idx]) ? SCHEDULE_DATA[idx].length : 0)));
+      const dayNames = model.hasSaturday ? ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'] : ['Пн', 'Вт', 'Ср', 'Чт', 'Пт'];
+      const timesArr = model.times || SCHEDULE_TIMES;
+      const maxCols = Math.max(7, ...dayNames.map((_, idx) => (Array.isArray(model.days[idx]) ? model.days[idx].length : 0)));
       const gridColsStyle = `grid-template-columns: 44px repeat(${maxCols}, minmax(76px, 1fr));`;
 
       // Шапка со звонками
@@ -9287,7 +9996,7 @@
           <div class="sticky left-0 z-10 bg-white/95 dark:bg-[#0e223b]/95 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-center rounded-xl">День</div>
       `;
       for (let i = 0; i < maxCols; i++) {
-        const t = SCHEDULE_TIMES[i] || { start: '', end: '' };
+        const t = timesArr[i] || SCHEDULE_TIMES[i] || { start: '', end: '' };
         headerHtml += `
           <div class="flex flex-col items-center justify-center py-1.5 px-1 rounded-xl bg-[#f4f7fc] dark:bg-white/[0.06] text-center">
             <span class="text-xs font-extrabold text-slate-800 dark:text-white leading-none">${i + 1}</span>
@@ -9300,9 +10009,9 @@
 
       // Строки по дням
       let rowsHtml = '';
-      for (let dayIdx = 0; dayIdx < 5; dayIdx++) {
+      for (let dayIdx = 0; dayIdx < dayNames.length; dayIdx++) {
         const isToday = dayIdx === todayIdx;
-        const slots = SCHEDULE_DATA[dayIdx] || [];
+        const slots = model.days[dayIdx] || [];
         const rowBorder = isToday
           ? 'bg-[#eef6ff] dark:bg-sky-500/[0.12] rounded-2xl p-1.5 my-1.5'
           : 'rounded-2xl p-1.5 my-1 bg-[#f4f7fc]/70 dark:bg-white/[0.04]';
@@ -9335,10 +10044,10 @@
           const artSvg = getScheduleSubjectArtSVG(item.s);
 
           rowsHtml += `
-            <div onclick="openScheduleSubjectTasks('${item.s}', '${full}', '${item.t || ''}', '${item.r || ''}')" class="${spanClass} relative overflow-hidden h-16 rounded-[14px] px-2.5 py-2 cursor-pointer active:scale-95 transition flex flex-col justify-between items-start text-left select-none ${style}">
+            <div onclick="openScheduleSubjectTasks('${escapeJsArg(item.s)}', '${escapeJsArg(full)}', '${escapeJsArg(item.t || '')}', '${escapeJsArg(item.r || '')}')" class="${spanClass} relative overflow-hidden h-16 rounded-[14px] px-2.5 py-2 cursor-pointer active:scale-95 transition flex flex-col justify-between items-start text-left select-none ${style}">
               ${artSvg ? `<div class="absolute -right-1.5 -bottom-2 w-12 h-12 opacity-[0.20] dark:opacity-[0.22] pointer-events-none -rotate-6">${artSvg}</div>` : ''}
-              <span class="relative z-[1] text-[12.5px] font-extrabold leading-tight truncate max-w-full">${item.s}</span>
-              <span class="relative z-[1] text-[9.5px] font-semibold opacity-75 truncate max-w-[85%] leading-tight">${item.r || ''}</span>
+              <span class="relative z-[1] text-[12.5px] font-extrabold leading-tight truncate max-w-full">${escapeHtml(item.s)}</span>
+              <span class="relative z-[1] text-[9.5px] font-semibold opacity-75 truncate max-w-[85%] leading-tight">${escapeHtml(item.r || '')}</span>
             </div>
           `;
           col += step;
@@ -9348,6 +10057,278 @@
       }
 
       container.innerHTML = headerHtml + rowsHtml;
+    }
+
+    function openScheduleEditorModal(initialDay = null) {
+      const cls = getEffectiveClassName();
+      if (!cls || !isClassStaffUser(cls)) {
+        showToast('Редактировать расписание может только староста класса или администратор', 'warning');
+        return;
+      }
+      soundFx.playOpen();
+      const model = getActiveScheduleModel(cls);
+      const cloneDays = {};
+      for (let d = 0; d < 6; d++) {
+        cloneDays[d] = (model.days[d] || []).filter(Boolean).map((slot) => ({
+          s: String(slot.s || '').trim(),
+          t: String(slot.t || '').trim(),
+          r: String(slot.r || '').trim(),
+          pair: Boolean(slot.pair),
+        }));
+      }
+      scheduleEditorState = {
+        cls,
+        days: cloneDays,
+        times: (model.times || SCHEDULE_TIMES).map((x) => ({ start: x.start || '', end: x.end || '' })),
+        photoUrl: model.photoUrl || '',
+        clearPhoto: false,
+      };
+      const tIdx = getTodayDayIndex();
+      scheduleEditorDay = (typeof initialDay === 'number' && initialDay >= 0 && initialDay <= 5) ? initialDay : (tIdx >= 0 ? tIdx : 0);
+
+      const subEl = document.getElementById('sched-edit-class-subtitle');
+      if (subEl) subEl.textContent = `Класс ${cls}`;
+
+      const dl = document.getElementById('schedule-subject-datalist');
+      if (dl) {
+        const names = Array.from(new Set([...universalSubjectList, ...subjectList].map((x) => x.name)));
+        dl.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}">`).join('');
+      }
+
+      _syncScheduleEditorPhotoUI();
+      setScheduleEditorDay(scheduleEditorDay, true);
+      const modal = document.getElementById('schedule-editor-modal');
+      if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+      if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+    }
+
+    function closeScheduleEditorModal() {
+      soundFx.playClose();
+      const modal = document.getElementById('schedule-editor-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+
+    function setScheduleEditorDay(dayIdx, silent = false) {
+      scheduleEditorDay = Math.max(0, Math.min(5, Number(dayIdx) || 0));
+      if (!silent) soundFx.playTap?.();
+      for (let i = 0; i < 6; i++) {
+        const btn = document.getElementById(`sched-ed-tab-${i}`);
+        if (!btn) continue;
+        btn.className = (i === scheduleEditorDay)
+          ? 'py-1.5 rounded-full text-xs font-bold bg-white text-[#145594] transition active:scale-95 shadow-xs'
+          : 'py-1.5 rounded-full text-xs font-semibold text-white/85 hover:text-white transition active:scale-95';
+      }
+      const lbl = document.getElementById('sched-edit-day-label');
+      if (lbl) lbl.textContent = SCHEDULE_DAY_FULL[scheduleEditorDay] || 'День';
+      renderScheduleEditorRows();
+    }
+
+    function _syncScheduleEditorPhotoUI() {
+      if (!scheduleEditorState) return;
+      const wrap = document.getElementById('sched-edit-photo-preview-wrap');
+      const img = document.getElementById('sched-edit-photo-preview');
+      const clr = document.getElementById('sched-edit-photo-clear-btn');
+      const hasP = Boolean(scheduleEditorState.photoUrl && !scheduleEditorState.clearPhoto);
+      if (wrap) wrap.classList.toggle('hidden', !hasP);
+      if (clr) clr.classList.toggle('hidden', !hasP);
+      if (img) img.src = hasP ? sanitizeMediaUrl(scheduleEditorState.photoUrl, '') : '';
+    }
+
+    function renderScheduleEditorRows() {
+      const container = document.getElementById('sched-edit-rows');
+      if (!container || !scheduleEditorState) return;
+      const slots = scheduleEditorState.days[scheduleEditorDay] || [];
+      if (!slots.length) {
+        container.innerHTML = '<div class="text-center py-6 px-3 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.05] text-xs text-slate-400">В этот день уроков пока нет. Нажмите «+ Добавить урок».</div>';
+        return;
+      }
+      container.innerHTML = slots.map((slot, idx) => {
+        const tm = scheduleEditorState.times[idx] || SCHEDULE_TIMES[idx] || { start: '', end: '' };
+        return `
+          <div class="p-2.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold text-[#2077cf] dark:text-sky-300 font-mono">${idx + 1} ур. · ${escapeHtml(tm.start || '—')}–${escapeHtml(tm.end || '—')}</span>
+              <div class="flex items-center gap-1">
+                ${idx > 0 ? `<button type="button" onclick="moveScheduleEditorRow(${idx}, -1)" class="w-6 h-6 rounded-lg bg-white dark:bg-white/[0.10] text-slate-600 dark:text-white/80 text-xs font-bold active:scale-90">↑</button>` : ''}
+                ${idx < slots.length - 1 ? `<button type="button" onclick="moveScheduleEditorRow(${idx}, 1)" class="w-6 h-6 rounded-lg bg-white dark:bg-white/[0.10] text-slate-600 dark:text-white/80 text-xs font-bold active:scale-90">↓</button>` : ''}
+                <button type="button" onclick="removeScheduleEditorRow(${idx})" class="w-6 h-6 rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-300 text-xs font-bold active:scale-90">✕</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-12 gap-1.5">
+              <input type="text" list="schedule-subject-datalist" value="${escapeHtml(slot.s || '')}" oninput="updateScheduleEditorSlot(${idx}, 's', this.value)" placeholder="Предмет (Математика)" class="col-span-6 bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#2077cf]" />
+              <input type="text" value="${escapeHtml(slot.r || '')}" oninput="updateScheduleEditorSlot(${idx}, 'r', this.value)" placeholder="Каб." class="col-span-3 bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-2 py-1.5 text-xs text-slate-900 dark:text-white outline-none focus:border-[#2077cf]" />
+              <input type="text" value="${escapeHtml(slot.t || '')}" oninput="updateScheduleEditorSlot(${idx}, 't', this.value)" placeholder="Учитель" class="col-span-3 bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-2 py-1.5 text-xs text-slate-900 dark:text-white outline-none focus:border-[#2077cf]" />
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updateScheduleEditorSlot(idx, field, val) {
+      if (!scheduleEditorState) return;
+      const arr = scheduleEditorState.days[scheduleEditorDay];
+      if (!arr || !arr[idx]) return;
+      arr[idx][field] = val;
+    }
+
+    function addScheduleEditorRow() {
+      if (!scheduleEditorState) return;
+      const arr = scheduleEditorState.days[scheduleEditorDay] || (scheduleEditorState.days[scheduleEditorDay] = []);
+      if (arr.length >= 10) {
+        showToast('Максимум 10 уроков в день', 'warning');
+        return;
+      }
+      arr.push({ s: '', t: '', r: '', pair: false });
+      renderScheduleEditorRows();
+    }
+
+    function moveScheduleEditorRow(idx, dir) {
+      if (!scheduleEditorState) return;
+      const arr = scheduleEditorState.days[scheduleEditorDay];
+      const next = idx + dir;
+      if (!arr || next < 0 || next >= arr.length) return;
+      const tmp = arr[idx];
+      arr[idx] = arr[next];
+      arr[next] = tmp;
+      renderScheduleEditorRows();
+    }
+
+    function removeScheduleEditorRow(idx) {
+      if (!scheduleEditorState) return;
+      const arr = scheduleEditorState.days[scheduleEditorDay];
+      if (!arr) return;
+      arr.splice(idx, 1);
+      renderScheduleEditorRows();
+    }
+
+    async function uploadScheduleEditorPhoto(input) {
+      const file = input?.files?.[0];
+      if (!file || !scheduleEditorState) return;
+      if (!isSupportedImageFile(file)) {
+        showToast('Выберите изображение (JPG, PNG, WebP)', 'warning');
+        if (input) input.value = '';
+        return;
+      }
+      showToast('Сжатие и загрузка бланка...', 'info');
+      let tempPreviewUrl = null;
+      try {
+        const comp = await compressImageToJpegFile(file, PHOTO_MAX_DIM, PHOTO_JPEG_QUALITY);
+        tempPreviewUrl = comp.previewUrl;
+        if (!comp.file) throw new Error('Не удалось обработать изображение');
+        if (!comp.compressed && comp.sizeBytes > MAX_DOC_FILE_BYTES) {
+          throw new Error('Размер изображения превышает 10 МБ');
+        }
+        const fd = new FormData();
+        fd.append('user_id', String(userId || 0));
+        fd.append('class_name', scheduleEditorState.cls);
+        fd.append('photo', comp.file);
+        const res = await fetch('/api/schedule/photo', { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        scheduleEditorState.photoUrl = data.photo_url || '';
+        scheduleEditorState.clearPhoto = false;
+        classSchedulesMap[scheduleEditorState.cls] = { loaded: true, schedule: data.schedule || null };
+        _syncScheduleEditorPhotoUI();
+        showToast('✅ Бланк расписания загружен', 'success');
+      } catch (err) {
+        showToast(err?.message || 'Не удалось загрузить фото', 'error');
+      } finally {
+        if (tempPreviewUrl && String(tempPreviewUrl).startsWith('blob:')) {
+          try { URL.revokeObjectURL(tempPreviewUrl); } catch (e) {}
+        }
+        if (input) input.value = '';
+      }
+    }
+
+    function clearScheduleEditorPhoto() {
+      if (!scheduleEditorState) return;
+      scheduleEditorState.photoUrl = '';
+      scheduleEditorState.clearPhoto = true;
+      _syncScheduleEditorPhotoUI();
+    }
+
+    async function saveScheduleEditor() {
+      if (!scheduleEditorState) return;
+      const btn = document.getElementById('sched-edit-save-btn');
+      const cleanSlots = {};
+      for (let d = 0; d < 6; d++) {
+        cleanSlots[String(d)] = (scheduleEditorState.days[d] || [])
+          .map((x) => ({
+            s: String(x?.s || '').trim(),
+            t: String(x?.t || '').trim(),
+            r: String(x?.r || '').trim(),
+            pair: Boolean(x?.pair),
+          }))
+          .filter((x) => Boolean(x.s));
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Сохранение...';
+      }
+      try {
+        const res = await fetch('/api/schedule', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: Number(userId) || 0,
+            class_name: scheduleEditorState.cls,
+            days: { slots: cleanSlots, times: scheduleEditorState.times },
+            photo_url: scheduleEditorState.clearPhoto ? null : (scheduleEditorState.photoUrl || null),
+            clear_photo: Boolean(scheduleEditorState.clearPhoto),
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        const srvCls = data.class_name || scheduleEditorState.cls;
+        classSchedulesMap[srvCls] = { loaded: true, schedule: data.schedule || null };
+        try {
+          localStorage.setItem(`hw_cache_schedule_${userId || 0}_${srvCls}`, JSON.stringify(data.schedule || null));
+        } catch (e) {}
+        closeScheduleEditorModal();
+        updateScheduleQuickSummary();
+        if (typeof renderAddSubjectGrid === 'function') renderAddSubjectGrid();
+        if (activeAppTab === 'schedule') setScheduleView(currentScheduleView || 'today', { silent: true });
+        soundFx.playSuccess?.();
+        showToast(`✅ Расписание (${srvCls}) сохранено`, 'success');
+      } catch (err) {
+        showToast(err?.message || 'Ошибка сохранения расписания', 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Сохранить расписание';
+        }
+      }
+    }
+
+    async function resetClassScheduleToDefault() {
+      if (!scheduleEditorState) return;
+      if (!confirm(`Удалить сохранённое расписание для класса ${scheduleEditorState.cls}?`)) return;
+      try {
+        const res = await fetch(`/api/schedule?user_id=${encodeURIComponent(userId)}&class_name=${encodeURIComponent(scheduleEditorState.cls)}`, {
+          method: 'DELETE'
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || `HTTP ${res.status}`);
+        }
+        classSchedulesMap[scheduleEditorState.cls] = { loaded: true, schedule: null };
+        try {
+          localStorage.removeItem(`hw_cache_schedule_${userId || 0}_${scheduleEditorState.cls}`);
+        } catch (e) {}
+        closeScheduleEditorModal();
+        updateScheduleQuickSummary();
+        if (typeof renderAddSubjectGrid === 'function') renderAddSubjectGrid();
+        if (activeAppTab === 'schedule') setScheduleView('today', { silent: true });
+        showToast('Расписание очищено', 'info');
+      } catch (err) {
+        showToast(err?.message || 'Не удалось очистить расписание', 'error');
+      }
     }
 
     // ========================================================
@@ -10095,6 +11076,10 @@
       if (typeof loadLeaderboard === 'function' && (!Array.isArray(cachedLeaderboard) || cachedLeaderboard.length === 0)) {
         loadLeaderboard(true);
       }
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '';
+      if (userAuthenticated && userVerified && cls && typeof isClassStaffUser === 'function' && isClassStaffUser(cls)) {
+        if (typeof loadModerationRequests === 'function') loadModerationRequests(false, true);
+      }
     }
 
     function openSettingsModal(subTab = 'profile') {
@@ -10481,7 +11466,7 @@
       } catch (e) {}
     }
 
-    const CLIENT_APP_VERSION = 'v1.0.35';
+    const CLIENT_APP_VERSION = 'v1.0.38';
 
     function registerPwaServiceWorker() {
       if (!('serviceWorker' in navigator)) {
@@ -10567,7 +11552,10 @@
     // ========================================================
     let adminModalTab = 'overview';
     let adminUserFilter = 'all';
+    let adminAnalyticsClassFilter = '';
     let adminAnalyticsData = null;
+    let adminManagementData = null;
+    let adminMgmtFetchInFlight = false;
     let adminPollTimer = null;
     let adminFetchInFlight = false;
     let adminResetConfirmUntil = 0;
@@ -10584,6 +11572,8 @@
       const realAdmin = isRealAdmin();
       const userMode = isUserVersionMode();
       const effectiveAdmin = realAdmin && !userMode;
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '';
+      const isStaff = Boolean(userAuthenticated && userVerified && cls && typeof isClassStaffUser === 'function' && isClassStaffUser(cls));
 
       const headerBtn = document.getElementById('admin-header-btn');
       if (headerBtn) {
@@ -10595,6 +11585,16 @@
       if (settingsCard) {
         settingsCard.classList.toggle('hidden', !realAdmin);
         settingsCard.classList.toggle('flex', realAdmin);
+      }
+
+      const modCard = document.getElementById('settings-moderator-card');
+      if (modCard) {
+        modCard.classList.toggle('hidden', !isStaff);
+        modCard.classList.toggle('flex', isStaff);
+      }
+      const modClsBadge = document.getElementById('settings-mod-class-badge');
+      if (modClsBadge) {
+        modClsBadge.textContent = cls || (effectiveAdmin ? 'Админ' : 'Староста');
       }
 
       const modeToggle = document.getElementById('admin-user-version-toggle');
@@ -10610,13 +11610,13 @@
 
       const classBadge = document.getElementById('settings-profile-class-badge');
       if (classBadge) {
-        const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '10-А';
+        const clsLabel = cls || '—';
         if (effectiveAdmin) {
-          classBadge.textContent = `${cls} · Админ`;
+          classBadge.textContent = cls ? `${cls} · Админ` : 'Админ';
         } else if (userRole === 'moderator') {
-          classBadge.textContent = `${cls} · Староста`;
+          classBadge.textContent = cls ? `${cls} · Староста` : 'Староста';
         } else {
-          classBadge.textContent = cls;
+          classBadge.textContent = clsLabel;
         }
       }
     }
@@ -10779,7 +11779,7 @@
         const uid = Number(userId) || 0;
         if (uid <= 0 || uid === 12345 || uid === 999999999 || uid === 1087968824) return true;
         const nick = String(userNick || '').trim().replace(/^@+/, '').toLowerCase();
-        return ['swaga_wagaa', 'guest', 'student123', 'groupanonymousbot'].includes(nick);
+        return ['guest', 'student123', 'groupanonymousbot'].includes(nick);
       },
 
       enqueue(type, key, label) {
@@ -10905,6 +11905,32 @@
       AnalyticsTracker.init();
     }
 
+    function syncAdminClassFilterOptions(extraClasses = []) {
+      const sel = document.getElementById('admin-analytics-class-filter');
+      if (!sel) return;
+      const merged = new Set();
+      (Array.isArray(availableClasses) ? availableClasses : []).forEach((c) => { if (c) merged.add(String(c)); });
+      (Array.isArray(adminManagementData?.available_classes) ? adminManagementData.available_classes : []).forEach((c) => { if (c) merged.add(String(c)); });
+      (Array.isArray(extraClasses) ? extraClasses : []).forEach((c) => { if (c) merged.add(String(c)); });
+      const effCls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '';
+      if (effCls) merged.add(effCls);
+      if (adminAnalyticsClassFilter) merged.add(adminAnalyticsClassFilter);
+
+      const sorted = Array.from(merged).sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+      const opts = ['<option value="">Все классы</option>'];
+      sorted.forEach((cls) => {
+        opts.push(`<option value="${escapeHtml(cls)}">${escapeHtml(cls)}</option>`);
+      });
+      sel.innerHTML = opts.join('');
+      sel.value = (adminAnalyticsClassFilter && merged.has(adminAnalyticsClassFilter)) ? adminAnalyticsClassFilter : '';
+    }
+
+    function onAdminAnalyticsClassFilter(nextCls) {
+      adminAnalyticsClassFilter = String(nextCls || '').trim();
+      soundFx.playTap?.();
+      loadAdminAnalytics(false);
+    }
+
     function openAdminAnalyticsModal() {
       if (!isRealAdmin()) return;
       if (isUserVersionMode()) {
@@ -10916,8 +11942,12 @@
       modal.classList.remove('hidden');
       modal.classList.add('flex');
       triggerHaptic('light');
+      syncAdminClassFilterOptions();
       switchAdminTab(adminModalTab, true);
-      AnalyticsTracker.flush(true).finally(() => loadAdminAnalytics(false));
+      AnalyticsTracker.flush(true).finally(() => {
+        loadAdminAnalytics(false);
+        loadAdminManagement(false);
+      });
       if (adminPollTimer) clearInterval(adminPollTimer);
       adminPollTimer = setInterval(() => {
         if (!document.hidden) loadAdminAnalytics(false);
@@ -10938,10 +11968,10 @@
     }
 
     function switchAdminTab(tab, silent = false) {
-      adminModalTab = (tab === 'users' || tab === 'feed' || tab === 'feedback') ? tab : 'overview';
+      adminModalTab = (tab === 'users' || tab === 'feed' || tab === 'feedback' || tab === 'classes') ? tab : 'overview';
       if (!silent) soundFx.playTab();
-      const baseCls = 'py-1.5 px-1 rounded-full text-[11px] sm:text-xs transition active:scale-95 flex items-center justify-center gap-1 min-w-0';
-      ['overview', 'users', 'feed', 'feedback'].forEach((t) => {
+      const baseCls = 'flex-1 min-w-fit shrink-0 sm:min-w-0 py-1.5 px-2.5 sm:px-1 rounded-full text-[11px] sm:text-xs transition active:scale-95 flex items-center justify-center gap-1';
+      ['overview', 'users', 'feed', 'feedback', 'classes'].forEach((t) => {
         const btn = document.getElementById(`admin-tab-${t}`);
         const pane = document.getElementById(`admin-pane-${t}`);
         const active = t === adminModalTab;
@@ -10949,9 +11979,15 @@
           btn.className = active
             ? `${baseCls} font-bold bg-white text-[#145594] dark:text-slate-950 shadow-xs`
             : `${baseCls} font-semibold text-white/85 hover:text-white`;
+          if (active && !silent && typeof btn.scrollIntoView === 'function') {
+            try { btn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' }); } catch (e) {}
+          }
         }
         if (pane) pane.classList.toggle('hidden', !active);
       });
+      if (adminModalTab === 'classes' && !adminManagementData) {
+        loadAdminManagement(false);
+      }
     }
 
     let adminFeedbackFilter = 'all';
@@ -10992,11 +12028,16 @@
           soundFx.playTap?.();
           await AnalyticsTracker.flush(true);
         }
-        const res = await fetch(`/api/admin/analytics?user_id=${encodeURIComponent(userId)}`, {
+        const clsParam = adminAnalyticsClassFilter ? `&class_name=${encodeURIComponent(adminAnalyticsClassFilter)}` : '';
+        const res = await fetch(`/api/admin/analytics?user_id=${encodeURIComponent(userId)}${clsParam}`, {
           cache: 'no-store'
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         adminAnalyticsData = await res.json();
+        const seenClasses = (Array.isArray(adminAnalyticsData?.users) ? adminAnalyticsData.users : [])
+          .map((u) => u && u.class_name)
+          .filter(Boolean);
+        syncAdminClassFilterOptions(seenClasses);
         renderAdminAnalytics();
       } catch (err) {
         if (manual) showToast('Не удалось обновить аналитику', 'error');
@@ -11022,9 +12063,10 @@
 
       const subtitleEl = document.getElementById('admin-analytics-subtitle');
       if (subtitleEl) {
+        const scopeLabel = adminAnalyticsClassFilter ? `Класс ${adminAnalyticsClassFilter}` : 'Все классы';
         subtitleEl.textContent = s.registered_users
-          ? `В сети: ${s.online_now || 0} · В базе класса: ${s.registered_users}`
-          : 'Заходы, клики и живые статусы · 10-А';
+          ? `${scopeLabel} · В сети: ${s.online_now || 0} · В базе: ${s.registered_users}`
+          : `${scopeLabel} · Заходы, клики и живые статусы`;
       }
 
       const updatedEl = document.getElementById('admin-last-updated');
@@ -11157,6 +12199,7 @@
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(u.name || `ID ${u.user_id}`)}</span>
+                  ${u.class_name ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-bold shrink-0">${escapeHtml(u.class_name)}</span>` : ''}
                   <span class="px-1.5 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/[0.10] text-[9px] font-bold text-slate-600 dark:text-sky-100/80 shrink-0">${escapeHtml(Array.isArray(u.surfaces) && u.surfaces.length ? u.surfaces.join(' + ') : (u.platform || 'Web'))}</span>
                   ${u.segment_label ? `<span class="px-1.5 py-0.5 rounded-md bg-[#2077cf]/10 dark:bg-sky-400/15 text-[9px] font-bold text-[#2077cf] dark:text-sky-300 shrink-0">${escapeHtml(u.segment_label)}</span>` : ''}
                 </div>
@@ -11176,7 +12219,8 @@
 
     async function _fetchAnalyticsExportText(fmt = 'txt') {
       await AnalyticsTracker.flush(true);
-      const url = `/api/admin/analytics/export?user_id=${encodeURIComponent(userId)}&format=${encodeURIComponent(fmt)}`;
+      const clsParam = adminAnalyticsClassFilter ? `&class_name=${encodeURIComponent(adminAnalyticsClassFilter)}` : '';
+      const url = `/api/admin/analytics/export?user_id=${encodeURIComponent(userId)}&format=${encodeURIComponent(fmt)}${clsParam}`;
       const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const disp = res.headers.get('content-disposition') || '';
@@ -11232,7 +12276,11 @@
         const res = await fetch('/api/admin/analytics/send-to-chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_id: Number(userId) || 0, format: fmt })
+          body: JSON.stringify({
+            user_id: Number(userId) || 0,
+            format: fmt,
+            class_name: adminAnalyticsClassFilter || null
+          })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -11240,7 +12288,7 @@
           triggerHaptic('success');
           showToast('Отчёт отправлен в Telegram — ниже можно «Очистить статистику»', 'success', 4200);
         } else if (data.reason === 'start_bot') {
-          showToast('Сначала напишите /start боту @my_hw_manager_bot', 'info', 4200);
+          showToast(`Сначала напишите /start боту @${getBotUsername()}`, 'info', 4200);
         } else {
           showToast('Не удалось отправить файл в Telegram', 'warning');
         }
@@ -11280,6 +12328,319 @@
         if (btn) btn.disabled = false;
         if (lbl) lbl.textContent = 'Очистить статистику';
       }
+    }
+
+    // ========================================================
+    // 🏫 МОДЕРАЦИЯ ЗАЯВОК КЛАССА И АДМИН-УПРАВЛЕНИЕ КЛАССАМИ
+    // ========================================================
+    let moderationRequests = [];
+
+    function openModerationRequestsModal() {
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '';
+      if (!isClassStaffUser(cls)) return;
+      soundFx.playOpen();
+      const modal = document.getElementById('moderation-requests-modal');
+      if (!modal) return;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      const sub = document.getElementById('moderation-modal-subtitle');
+      if (sub) sub.textContent = cls ? `Класс ${cls} · Проверка новых учеников` : 'Проверка новых учеников';
+      triggerHaptic('light');
+      loadModerationRequests(false, false);
+    }
+
+    function closeModerationRequestsModal() {
+      soundFx.playClose();
+      const modal = document.getElementById('moderation-requests-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+
+    function _formatJoinRequestTime(rawVal) {
+      if (rawVal === null || rawVal === undefined || rawVal === '') return '';
+      let dt = null;
+      const num = Number(rawVal);
+      if (Number.isFinite(num) && num > 1000000000) {
+        dt = new Date(num * 1000);
+      } else {
+        const parsed = Date.parse(String(rawVal));
+        if (Number.isFinite(parsed)) dt = new Date(parsed);
+      }
+      if (!dt || Number.isNaN(dt.getTime())) return '';
+      return dt.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function _renderJoinRequestCard(rq, resolveFnName) {
+      const rqId = Number(rq.id || 0);
+      const name = rq.full_name || `Ученик #${rq.telegram_id || rqId}`;
+      const rawNick = String(rq.username || rq.telegram_nick || '').trim().replace(/^@+/, '');
+      const nickStr = rawNick ? `@${rawNick}` : `ID ${rq.telegram_id || '—'}`;
+      const reqCls = rq.requested_class || '—';
+      const createdRaw = _formatJoinRequestTime(rq.created_at);
+      return `
+        <div class="p-3 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] flex items-center justify-between gap-2.5" id="join-req-card-${rqId}">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(name)}</span>
+              <span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9.5px] font-bold shrink-0">${escapeHtml(reqCls)}</span>
+            </div>
+            <p class="text-[10.5px] text-slate-500 dark:text-sky-100/65 truncate mt-0.5">${escapeHtml(nickStr)}${createdRaw ? ` · ${escapeHtml(createdRaw)}` : ''}</p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="${resolveFnName}(${rqId}, true)" class="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-[11px] font-bold active:scale-95 transition">Принять</button>
+            <button type="button" onclick="${resolveFnName}(${rqId}, false)" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 text-[11px] font-bold active:scale-95 transition">Отклонить</button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function loadModerationRequests(manual = false, silentBadgeOnly = false) {
+      const cls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '';
+      if (!userAuthenticated || !userVerified || !cls || !isClassStaffUser(cls)) return;
+      if (manual) soundFx.playTap?.();
+      try {
+        const res = await fetch(`/api/moderation/requests?user_id=${encodeURIComponent(userId)}&class_name=${encodeURIComponent(cls)}`, {
+          cache: 'no-store'
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        moderationRequests = Array.isArray(data.requests) ? data.requests : [];
+        const badge = document.getElementById('settings-mod-pending-badge');
+        if (badge) {
+          badge.textContent = String(moderationRequests.length);
+          badge.classList.toggle('hidden', moderationRequests.length <= 0);
+        }
+        if (!silentBadgeOnly) renderModerationRequests();
+      } catch (err) {
+        if (manual) showToast('Не удалось загрузить заявки', 'error');
+      }
+    }
+
+    function renderModerationRequests() {
+      const listEl = document.getElementById('moderation-requests-list');
+      if (!listEl) return;
+      if (!moderationRequests.length) {
+        listEl.innerHTML = '<div class="text-center py-8 px-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.04] text-xs font-semibold text-slate-400 dark:text-sky-100/55">Новых заявок в класс нет</div>';
+        return;
+      }
+      listEl.innerHTML = moderationRequests.map((rq) => _renderJoinRequestCard(rq, 'resolveModerationRequest')).join('');
+    }
+
+    async function resolveModerationRequest(reqId, approve) {
+      if (!reqId) return;
+      soundFx.playTap?.();
+      const card = document.getElementById(`join-req-card-${reqId}`);
+      if (card) card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      try {
+        const res = await fetch(`/api/moderation/requests/${encodeURIComponent(reqId)}/resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: Number(userId) || 0, approve: Boolean(approve) })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        triggerHaptic(approve ? 'success' : 'light');
+        showToast(approve ? 'Заявка одобрена' : 'Заявка отклонена', approve ? 'success' : 'info');
+        await loadModerationRequests(false, false);
+        if (typeof loadLeaderboard === 'function') loadLeaderboard(true);
+        if (adminManagementData) loadAdminManagement(false);
+      } catch (err) {
+        if (card) card.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+        showToast(err.message || 'Не удалось обработать заявку', 'error');
+      }
+    }
+
+    async function loadAdminManagement(manual = false) {
+      if (!isRealAdmin() || adminMgmtFetchInFlight) return;
+      adminMgmtFetchInFlight = true;
+      if (manual) soundFx.playTap?.();
+      try {
+        const res = await fetch(`/api/admin/management?user_id=${encodeURIComponent(userId)}`, {
+          cache: 'no-store'
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        adminManagementData = data;
+        if (Array.isArray(data.available_classes)) {
+          availableClasses = Array.from(new Set([...(Array.isArray(availableClasses) ? availableClasses : []), ...data.available_classes].filter(Boolean)));
+          populateAuthClassOptions();
+          updateClassContextUI();
+          syncAdminClassFilterOptions();
+        }
+        const pendingReqs = Array.isArray(data.pending_requests) ? data.pending_requests : [];
+        const badge = document.getElementById('admin-classes-badge');
+        if (badge) {
+          badge.textContent = String(pendingReqs.length);
+          badge.classList.toggle('hidden', pendingReqs.length <= 0);
+        }
+        renderAdminManagement();
+      } catch (err) {
+        if (manual) showToast('Не удалось загрузить управление классами', 'error');
+      } finally {
+        adminMgmtFetchInFlight = false;
+      }
+    }
+
+    function renderAdminManagement() {
+      const data = adminManagementData;
+      if (!data) return;
+
+      const pendingReqs = Array.isArray(data.pending_requests) ? data.pending_requests : [];
+      const reqCountEl = document.getElementById('admin-mgmt-req-count');
+      if (reqCountEl) reqCountEl.textContent = String(pendingReqs.length);
+      const reqListEl = document.getElementById('admin-mgmt-requests-list');
+      if (reqListEl) {
+        reqListEl.innerHTML = pendingReqs.length
+          ? pendingReqs.map((rq) => _renderJoinRequestCard(rq, 'resolveAdminJoinRequest')).join('')
+          : '<div class="text-center py-4 text-xs text-slate-400 dark:text-sky-100/50 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.04]">Ожидающих заявок нет</div>';
+      }
+
+      const classes = Array.isArray(data.classes) ? data.classes : [];
+      const clsListEl = document.getElementById('admin-mgmt-classes-list');
+      if (clsListEl) {
+        const currentEffCls = (typeof getEffectiveClassName === 'function') ? getEffectiveClassName() : '';
+        if (!classes.length) {
+          clsListEl.innerHTML = '<div class="text-center py-4 text-xs text-slate-400 dark:text-sky-100/50 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.04]">Классы появятся после регистрации учеников</div>';
+        } else {
+          clsListEl.innerHTML = classes.map((c) => {
+            const clsName = String(c.class_name || '');
+            const isCurr = clsName && clsName === currentEffCls;
+            const schedLabel = c.has_schedule ? 'Сетка заполнена' : 'Без расписания';
+            const schedCls = c.has_schedule ? 'text-emerald-600 dark:text-emerald-300' : 'text-slate-400 dark:text-sky-100/50';
+            return `
+              <div class="p-3 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] flex items-center justify-between gap-2.5">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-xs font-extrabold text-slate-900 dark:text-white">${escapeHtml(clsName)}</span>
+                    ${isCurr ? '<span class="px-1.5 py-0.5 rounded-md bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 text-[9px] font-bold">Текущий</span>' : ''}
+                    ${Number(c.pending_requests_count) > 0 ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-bold">Заявок: ${Number(c.pending_requests_count)}</span>` : ''}
+                  </div>
+                  <p class="text-[10.5px] text-slate-500 dark:text-sky-100/65 mt-0.5">Учеников: ${Number(c.students_count) || 0} · Старост: ${Number(c.moderators_count) || 0} · <span class="${schedCls} font-semibold">${schedLabel}</span></p>
+                </div>
+                <button type="button" data-cls="${escapeHtml(clsName)}" onclick="adminJumpToClass(this.dataset.cls)" class="px-3 py-1.5 rounded-xl ${isCurr ? 'bg-slate-200/80 dark:bg-white/[0.12] text-slate-700 dark:text-white' : 'bg-[#2077cf] hover:bg-[#1a66b5] text-white'} text-[11px] font-bold shrink-0 active:scale-95 transition">${isCurr ? 'Открыт' : 'Переключить'}</button>
+              </div>
+            `;
+          }).join('');
+        }
+      }
+
+      const allUsers = Array.isArray(data.users) ? data.users : [];
+      const q = String(document.getElementById('admin-mgmt-user-search')?.value || '').trim().toLowerCase();
+      const filteredUsers = q
+        ? allUsers.filter((u) => {
+            const hay = `${u.full_name || ''} ${u.telegram_nick || ''} ${u.class_name || ''} ${u.id || ''}`.toLowerCase();
+            return hay.includes(q);
+          })
+        : allUsers;
+      const usersCountEl = document.getElementById('admin-mgmt-users-count');
+      if (usersCountEl) usersCountEl.textContent = String(filteredUsers.length);
+
+      const usersListEl = document.getElementById('admin-mgmt-users-list');
+      if (usersListEl) {
+        if (!filteredUsers.length) {
+          usersListEl.innerHTML = '<div class="text-center py-4 text-xs text-slate-400 dark:text-sky-100/50 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.04]">Пользователи не найдены</div>';
+        } else {
+          usersListEl.innerHTML = filteredUsers.slice(0, 100).map((u) => {
+            const uid = Number(u.id || 0);
+            const rawNick = String(u.telegram_nick || '').trim().replace(/^@+/, '');
+            const nickStr = rawNick ? `@${rawNick}` : `ID ${uid}`;
+            const isTargetAdmin = u.role === 'admin';
+            const verBadge = u.is_verified
+              ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[9px] font-bold">Верифицирован</span>'
+              : '<span class="px-1.5 py-0.5 rounded-md bg-slate-500/15 text-slate-500 dark:text-slate-300 text-[9px] font-bold">Не подтверждён</span>';
+            return `
+              <div class="p-3 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(u.full_name || `ID ${uid}`)}</span>
+                      ${verBadge}
+                      ${isTargetAdmin ? '<span class="px-1.5 py-0.5 rounded-md bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 text-[9px] font-bold">Админ</span>' : ''}
+                    </div>
+                    <div class="text-[10.5px] text-slate-500 dark:text-sky-100/65 truncate">${escapeHtml(nickStr)}</div>
+                  </div>
+                </div>
+                ${isTargetAdmin ? '' : `
+                  <div class="flex items-center gap-1.5 pt-1">
+                    <input type="text" id="admin-user-class-${uid}" value="${escapeHtml(u.class_name || '')}" placeholder="Класс (напр. 10-А)" maxlength="24" class="w-24 sm:w-28 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0b1b30] border border-slate-200/80 dark:border-white/[0.12] text-[11px] font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#2077cf]/40" />
+                    <select id="admin-user-role-${uid}" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0b1b30] border border-slate-200/80 dark:border-white/[0.12] text-[11px] font-bold text-slate-900 dark:text-white outline-none">
+                      <option value="student" ${u.role === 'student' ? 'selected' : ''}>Ученик</option>
+                      <option value="moderator" ${u.role === 'moderator' ? 'selected' : ''}>Староста</option>
+                    </select>
+                    <button type="button" id="admin-user-save-${uid}" onclick="updateAdminUserRole(${uid})" class="px-3 py-1.5 rounded-xl bg-[#2077cf] hover:bg-[#1a66b5] text-white text-[11px] font-bold shrink-0 active:scale-95 transition">Сохранить</button>
+                  </div>
+                `}
+              </div>
+            `;
+          }).join('');
+        }
+      }
+    }
+
+    async function resolveAdminJoinRequest(reqId, approve) {
+      if (!isRealAdmin() || !reqId) return;
+      soundFx.playTap?.();
+      try {
+        const res = await fetch(`/api/moderation/requests/${encodeURIComponent(reqId)}/resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: Number(userId) || 0, approve: Boolean(approve) })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        triggerHaptic(approve ? 'success' : 'light');
+        showToast(approve ? 'Заявка одобрена' : 'Заявка отклонена', approve ? 'success' : 'info');
+        await loadAdminManagement(false);
+        loadAdminAnalytics(false);
+        loadModerationRequests(false, true);
+      } catch (err) {
+        showToast(err.message || 'Ошибка обработки заявки', 'error');
+      }
+    }
+
+    async function updateAdminUserRole(targetUid) {
+      if (!isRealAdmin() || !targetUid) return;
+      const clsInp = document.getElementById(`admin-user-class-${targetUid}`);
+      const roleSel = document.getElementById(`admin-user-role-${targetUid}`);
+      const saveBtn = document.getElementById(`admin-user-save-${targetUid}`);
+      const role = roleSel ? String(roleSel.value || 'student') : 'student';
+      const className = clsInp ? String(clsInp.value || '').trim() : null;
+      if (saveBtn) saveBtn.disabled = true;
+      soundFx.playTap?.();
+      try {
+        const res = await fetch('/api/admin/users/role', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: Number(userId) || 0,
+            target_user_id: Number(targetUid),
+            role,
+            class_name: className
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        triggerHaptic('success');
+        showToast('Роль и класс обновлены', 'success');
+        await loadAdminManagement(false);
+        loadAdminAnalytics(false);
+        if (typeof loadLeaderboard === 'function') loadLeaderboard(true);
+      } catch (err) {
+        showToast(err.message || 'Не удалось обновить пользователя', 'error');
+      } finally {
+        if (saveBtn) saveBtn.disabled = false;
+      }
+    }
+
+    function adminJumpToClass(cls) {
+      if (!isRealAdmin()) return;
+      const clean = String(cls || '').trim();
+      if (!clean) return;
+      onAdminClassSwitch(clean);
+      closeAdminAnalyticsModal();
+      showToast(`Переключено на класс ${clean}`, 'success');
     }
 
     function renderAdminFeedbackList() {
@@ -11714,7 +13075,7 @@
       if (feedbackSubmitting) return;
       const uid = Number(userId) || 0;
       if (!uid || uid === 12345) {
-        showToast('Откройте приложение через бота @my_hw_manager_bot в Telegram', 'warning');
+        showToast(`Откройте приложение через бота @${getBotUsername()} в Telegram`, 'warning');
         return;
       }
       const inp = document.getElementById('feedback-text-input');
@@ -11841,6 +13202,7 @@
 
     const runPostPaintTasks = () => {
       if (userAuthenticated && userVerified && userId > 0) {
+        loadClassSchedule();
         loadLeaderboard();
         initAnalyticsTracker();
       }

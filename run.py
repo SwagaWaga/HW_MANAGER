@@ -38,9 +38,10 @@ async def render_keep_alive_task():
     await asyncio.sleep(10)
     render_hostname = os.getenv("RENDER_EXTERNAL_HOSTNAME")
     render_url = (
-        os.getenv("RENDER_EXTERNAL_URL")
-        or (f"https://{render_hostname}" if render_hostname else None)
+        os.getenv("WEBAPP_URL")
         or os.getenv("WEB_APP_URL")
+        or os.getenv("RENDER_EXTERNAL_URL")
+        or (f"https://{render_hostname}" if render_hostname else None)
     )
     if not render_url or "localhost" in render_url or "127.0.0.1" in render_url:
         logger.info(f"ℹ️ Keep-Alive self-pinger idle (local dev mode or no public URL: {render_url})")

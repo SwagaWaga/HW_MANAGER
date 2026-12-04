@@ -1,4 +1,4 @@
-const SW_VERSION = 'v1.0.35';
+const SW_VERSION = 'v1.0.38';
 const SHELL_CACHE = `hw-portal-shell-${SW_VERSION}`;
 const RUNTIME_CACHE = `hw-portal-runtime-${SW_VERSION}`;
 const API_CACHE = `hw-portal-api-${SW_VERSION}`;
@@ -178,6 +178,7 @@ self.addEventListener('fetch', (event) => {
       url.pathname === '/auth' ||
       url.pathname.startsWith('/api/auth/') ||
       url.pathname.startsWith('/api/admin/') ||
+      url.pathname.startsWith('/api/moderation/') ||
       url.pathname.startsWith('/api/analytics/') ||
       url.pathname === '/api/app-version' ||
       url.pathname === '/api/user/sync' ||

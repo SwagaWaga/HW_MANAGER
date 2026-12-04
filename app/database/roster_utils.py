@@ -97,7 +97,7 @@ def hash_phone(raw_phone: Any, secret: Optional[str] = None) -> str:
 
 
 def get_default_active_classes() -> List[str]:
-    """Returns fallback list of active classes before school_roster is populated."""
+    """Returns configured fallback active classes only when ACTIVE_CLASSES env var is explicitly set."""
     raw = (os.getenv("ACTIVE_CLASSES") or "").strip()
     items: List[str] = []
     if raw:
@@ -105,11 +105,7 @@ def get_default_active_classes() -> List[str]:
             norm = normalize_class_name(part)
             if norm and norm not in items:
                 items.append(norm)
-    for base in DEFAULT_ACTIVE_CLASSES:
-        norm_base = normalize_class_name(base)
-        if norm_base and norm_base not in items:
-            items.append(norm_base)
-    return items or [DEFAULT_CLASS_NAME]
+    return items
 
 
 def generate_opaque_token(nbytes: int = 32) -> str:

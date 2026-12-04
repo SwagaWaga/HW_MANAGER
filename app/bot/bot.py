@@ -67,7 +67,6 @@ try:
         normalize_nick,
     )
     from app.database.roster_utils import (
-        DEFAULT_CLASS_NAME,
         normalize_class_name,
         hash_phone,
         is_phone_hash_configured,
@@ -121,7 +120,6 @@ except ImportError:
         normalize_nick,
     )
     from roster_utils import (
-        DEFAULT_CLASS_NAME,
         normalize_class_name,
         hash_phone,
         is_phone_hash_configured,
@@ -135,15 +133,16 @@ logger = logging.getLogger(__name__)
 load_dotenv()
 BOT_TOKEN = os.getenv('BOT_TOKEN')
 WEB_APP_URL = (
-    os.getenv('WEB_APP_URL')
+    os.getenv('WEBAPP_URL')
+    or os.getenv('WEB_APP_URL')
     or os.getenv('RENDER_EXTERNAL_URL')
     or (f"https://{os.getenv('RENDER_EXTERNAL_HOSTNAME')}" if os.getenv('RENDER_EXTERNAL_HOSTNAME') else None)
-    or 'https://hw-manager-portal.onrender.com'
-).rstrip('/')
+    or ''
+).strip().rstrip('/')
 
 # Версия приложения для мгновенного сброса кэша Telegram WebView
 APP_VERSION = "2.11.0"
-WEB_APP_LAUNCH_URL = f"{WEB_APP_URL}?v={APP_VERSION}"
+WEB_APP_LAUNCH_URL = f"{WEB_APP_URL}?v={APP_VERSION}" if WEB_APP_URL else ""
 
 TARGET_TZ_NAME = os.getenv("BOT_TIMEZONE", "Asia/Tashkent")
 try:
@@ -465,7 +464,7 @@ async def sync_menu_button(chat_id: int = None):
     Synchronizes Telegram Chat Menu Button (the button next to the message field)
     to the permanent active WebApp URL.
     """
-    if not bot:
+    if not bot or not WEB_APP_LAUNCH_URL:
         return
     try:
         from aiogram.types import MenuButtonWebApp, WebAppInfo
@@ -493,16 +492,19 @@ async def sync_bot_profile():
     await _ensure_bot_username()
 
     # 1. Global Menu Button
-    try:
-        await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(
-                text="🚀 ДЗ Портал",
-                web_app=WebAppInfo(url=WEB_APP_LAUNCH_URL)
+    if WEB_APP_LAUNCH_URL:
+        try:
+            await bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(
+                    text="🚀 ДЗ Портал",
+                    web_app=WebAppInfo(url=WEB_APP_LAUNCH_URL)
+                )
             )
-        )
-        logger.info(f"✅ Global Chat Menu Button set to: {WEB_APP_URL}")
-    except Exception as e:
-        logger.warning(f"Note setting global menu button: {e}")
+            logger.info(f"✅ Global Chat Menu Button set to: {WEB_APP_URL}")
+        except Exception as e:
+            logger.warning(f"Note setting global menu button: {e}")
+    else:
+        logger.warning("⚠️ WEBAPP_URL / WEB_APP_URL is not configured; skipping WebApp menu button setup.")
 
     # 2. Short description (replaces grey 'bot' subtitle under bot name in chat list)
     try:
@@ -704,13 +706,20 @@ def get_portal_keyboard(
     is_group = _is_group_chat(chat_or_type)
 
     bot_user = (bot_username or _get_bot_username_sync()).strip().lstrip("@")
-    if is_group:
+    if is_group or not WEB_APP_LAUNCH_URL:
         return InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text=button_text, url=f"https://t.me/{bot_user}?start=portal")
         ]])
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text=button_text, web_app=WebAppInfo(url=WEB_APP_LAUNCH_URL))
     ]])
+
+
+def _make_portal_button(text: str = "🚀 Открыть ДЗ Портал") -> InlineKeyboardButton:
+    if WEB_APP_LAUNCH_URL:
+        return InlineKeyboardButton(text=text, web_app=WebAppInfo(url=WEB_APP_LAUNCH_URL))
+    bot_user = _get_bot_username_sync().strip().lstrip("@")
+    return InlineKeyboardButton(text=text, url=f"https://t.me/{bot_user}?start=portal")
 
 def sanitize_markup_for_chat(reply_markup: Optional[InlineKeyboardMarkup], chat_or_type: Any) -> Optional[InlineKeyboardMarkup]:
     """
@@ -883,7 +892,7 @@ SUBJECT_SYNONYMS = {
     "ШУ": ["шу"]
 }
 
-def find_subject_in_text(text: str, class_name: str = "10-А") -> Optional[str]:
+def find_subject_in_text(text: str, class_name: Optional[str] = None) -> Optional[str]:
     """Находит предмет в тексте запроса ученика с учетом синонимов и базы данных."""
     if not text:
         return None
@@ -895,15 +904,17 @@ def find_subject_in_text(text: str, class_name: str = "10-А") -> Optional[str]:
             if re.search(r'\b' + re.escape(kw), raw) or kw in raw:
                 return canonical
 
-    # 2. Проверяем реальные предметы из базы
-    try:
-        db_subjects = get_all_subjects(class_name)
-        for s in db_subjects:
-            s_clean = s.strip().lower()
-            if s_clean in raw or (len(s_clean) >= 3 and s_clean[:4] in raw):
-                return s
-    except Exception:
-        pass
+    # 2. Проверяем реальные предметы из базы только внутри указанного класса
+    norm_cls = normalize_class_name(class_name, default="") if class_name else ""
+    if norm_cls:
+        try:
+            db_subjects = get_all_subjects(norm_cls)
+            for s in db_subjects:
+                s_clean = s.strip().lower()
+                if s_clean in raw or (len(s_clean) >= 3 and s_clean[:4] in raw):
+                    return s
+        except Exception:
+            pass
     return None
 
 SUBJECT_FAMILIES = {
@@ -1347,13 +1358,15 @@ async def send_subject_homework(
     message: Message,
     subject_query: str,
     target_date_str: Optional[str] = None,
-    class_name: str = DEFAULT_CLASS_NAME,
+    class_name: Optional[str] = None,
 ):
     """
     Находит и отправляет домашние задания по предмету (или семье предметов) строго в рамках class_name.
     В личном чате — отдельные карточки с фото; в группе — одна компактная текстовая сводка.
     """
-    norm_cls = normalize_class_name(class_name, default="") or DEFAULT_CLASS_NAME
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return
     is_group = _is_group_chat(message)
     now_local = datetime.now(TARGET_TZ)
     today = now_local.date()
@@ -1547,25 +1560,45 @@ async def send_group_weekly_reminder(group: Dict[str, Any]):
             pass
 
 _user_activity_cache: Dict[int, float] = {}
+_user_activity_profile: Dict[int, Tuple[Optional[str], Optional[str]]] = {}
 
 def record_user_activity(from_user):
-    if not from_user:
+    if not from_user or not getattr(from_user, "id", None):
         return
-    now = time.time()
-    last_sync = _user_activity_cache.get(from_user.id, 0.0)
-    # Если пользователя уже синхронизировали в последние 10 минут — не спамим запросами к базе
-    if (now - last_sync) < 600.0:
-        return
-    _user_activity_cache[from_user.id] = now
+    uid = int(from_user.id)
+    uname = getattr(from_user, "username", None)
+    nick = f"@{str(uname).strip().lstrip('@')}"[:64] if uname and str(uname).strip() else None
+    first_name = getattr(from_user, "first_name", None)
+    last_name = getattr(from_user, "last_name", None)
+    full_name = f"{first_name or ''} {last_name or ''}".strip()[:120] or None
 
-    nick = f"@{from_user.username}" if from_user.username else (from_user.first_name or "Ученик")
-    full_name = f"{from_user.first_name or ''} {from_user.last_name or ''}".strip()
+    now = time.time()
+    last_sync = _user_activity_cache.get(uid, 0.0)
+    last_prof = _user_activity_profile.get(uid)
+    cur_prof = (nick, full_name)
+    # Если пользователь сменил @username или имя в Telegram — обновляем БД немедленно без ожидания 10 минут
+    if last_prof == cur_prof and (now - last_sync) < 600.0:
+        return
+    _user_activity_cache[uid] = now
+    _user_activity_profile[uid] = cur_prof
 
     def _sync_worker():
         try:
-            upsert_user(from_user.id, telegram_nick=nick, full_name=full_name)
+            upsert_user(
+                uid,
+                telegram_nick=nick,
+                full_name=full_name,
+                allow_clear_nick=True,
+            )
             from app.services.sync_service import sync_global_user
-            sync_global_user(from_user.id, telegram_nick=nick, full_name=full_name, source="telegram_bot")
+            sync_global_user(
+                uid,
+                first_name=first_name,
+                last_name=last_name,
+                telegram_nick=nick,
+                full_name=full_name,
+                source="telegram_bot",
+            )
         except Exception:
             pass
 
@@ -1590,8 +1623,10 @@ def build_reminder_notification(
     """
     if not class_name:
         u = get_user(user_id)
-        class_name = normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default=DEFAULT_CLASS_NAME)
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        class_name = normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default="")
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return "", False
 
     now_local = datetime.now(TARGET_TZ)
     target_hour = hour if hour is not None else now_local.hour
@@ -1787,8 +1822,11 @@ async def send_scheduled_reminder(target_hour: Optional[int] = None):
 
     users = get_all_users(class_name=None, verified_only=True)
     if not users:
-        # Fallback to configured admin ID
-        users = [{"id": aid, "class_name": DEFAULT_CLASS_NAME} for aid in get_admin_ids()]
+        users = [
+            au for aid in get_admin_ids()
+            for au in [get_user(aid)]
+            if isinstance(au, dict) and normalize_class_name(au.get("class_name"), default="")
+        ]
 
     sent_count = 0
     skipped_count = 0
@@ -1796,7 +1834,9 @@ async def send_scheduled_reminder(target_hour: Optional[int] = None):
         uid = u.get("id")
         if not uid:
             continue
-        u_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        u_cls = normalize_class_name(u.get("class_name"), default="")
+        if not u_cls:
+            continue
         try:
             # Check personal notification preferences
             prefs = get_notification_prefs(uid)
@@ -1844,7 +1884,11 @@ async def check_and_send_minutely_reminders():
 
     users = get_all_users(class_name=None, verified_only=True)
     if not users:
-        users = [{"id": aid, "class_name": DEFAULT_CLASS_NAME} for aid in get_admin_ids()]
+        users = [
+            au for aid in get_admin_ids()
+            for au in [get_user(aid)]
+            if isinstance(au, dict) and normalize_class_name(au.get("class_name"), default="")
+        ]
 
     sent_users = set()
 
@@ -1852,7 +1896,9 @@ async def check_and_send_minutely_reminders():
         uid = u.get("id")
         if not uid or uid in sent_users:
             continue
-        u_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        u_cls = normalize_class_name(u.get("class_name"), default="")
+        if not u_cls:
+            continue
         try:
             prefs = get_notification_prefs(uid)
             should_send = False
@@ -1906,8 +1952,10 @@ def build_weekly_notification(
     """
     if not class_name:
         u = get_user(user_id)
-        class_name = normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default=DEFAULT_CLASS_NAME)
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        class_name = normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default="")
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return "", False
 
     now_local = datetime.now(TARGET_TZ)
     today = now_local.date()
@@ -1989,7 +2037,11 @@ async def send_weekly_reminder():
 
     users = get_all_users(class_name=None, verified_only=True)
     if not users:
-        users = [{"id": aid, "class_name": DEFAULT_CLASS_NAME} for aid in get_admin_ids()]
+        users = [
+            au for aid in get_admin_ids()
+            for au in [get_user(aid)]
+            if isinstance(au, dict) and normalize_class_name(au.get("class_name"), default="")
+        ]
 
     sent_count = 0
     skipped_count = 0
@@ -1997,7 +2049,9 @@ async def send_weekly_reminder():
         uid = u.get("id")
         if not uid:
             continue
-        u_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        u_cls = normalize_class_name(u.get("class_name"), default="")
+        if not u_cls:
+            continue
         try:
             prefs = get_notification_prefs(uid)
             if not prefs.get("notify_weekly", True):
@@ -2112,7 +2166,7 @@ def build_settings_keyboard(prefs) -> InlineKeyboardMarkup:
     ])
 
     rows.append([
-        InlineKeyboardButton(text="⚙️ Открыть Настройки в WebApp", web_app=WebAppInfo(url=WEB_APP_LAUNCH_URL))
+        _make_portal_button("⚙️ Открыть Настройки в WebApp")
     ])
 
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -2163,9 +2217,9 @@ def _build_class_picker_keyboard(classes: List[str]) -> InlineKeyboardMarkup:
 def _get_verified_user_and_class(from_user) -> Tuple[bool, Optional[Dict[str, Any]], str, bool]:
     """
     Строгий порядок проверки:
-    1) Админы из ADMIN_IDS / ADMIN_NICKS
-    2) Пользователь в БД с is_verified = True (даже если phone_hash IS NULL для 10-А)
-    3) Неверифицированный -> (False, u, "", False)
+    1) Админы из ADMIN_IDS (или explicit role='admin' / ADMIN_NICKS)
+    2) Пользователь в БД с is_verified = True и непустым class_name
+    3) Неверифицированный или без class_name -> (False, u, "", False)
     """
     if not from_user or not getattr(from_user, "id", None):
         return False, None, "", False
@@ -2176,21 +2230,22 @@ def _get_verified_user_and_class(from_user) -> Tuple[bool, Optional[Dict[str, An
         if not u:
             nick = f"@{uname}" if uname else None
             fname = f"{getattr(from_user, 'first_name', '') or ''} {getattr(from_user, 'last_name', '') or ''}".strip() or None
-            upsert_user(uid, telegram_nick=nick, full_name=fname, role="admin", class_name=DEFAULT_CLASS_NAME, is_verified=True)
+            upsert_user(uid, telegram_nick=nick, full_name=fname, role="admin", is_verified=True)
             u = get_user(uid)
-        eff_cls = normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        eff_cls = normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default="")
         return True, u, eff_cls, True
 
     if isinstance(u, dict) and bool(u.get("is_verified")):
-        eff_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
-        return True, u, eff_cls, False
+        eff_cls = normalize_class_name(u.get("class_name"), default="")
+        if eff_cls:
+            return True, u, eff_cls, False
 
     return False, u, "", False
 
 
 def _resolve_target_class(event_obj) -> Tuple[bool, str, bool]:
     """Возвращает (allowed, class_name, is_group) для Message или CallbackQuery.
-    Если группа ещё не привязана (class_name is None/пустой), НЕ подставляет DEFAULT_CLASS_NAME."""
+    Если группа или пользователь ещё не привязаны к классу (class_name is None/пустой), фолбэк НЕ подставляется."""
     chat = event_obj.chat if isinstance(event_obj, Message) else (event_obj.message.chat if getattr(event_obj, "message", None) else None)
     is_group = bool(chat and chat.type in ("group", "supergroup", "channel"))
     if is_group:
@@ -2206,13 +2261,13 @@ def _resolve_target_class(event_obj) -> Tuple[bool, str, bool]:
 
 def _build_verified_portal_markup(user_class: str, include_web_btn: bool = True) -> InlineKeyboardMarkup:
     rows = [
-        [InlineKeyboardButton(text=f"🚀 Открыть ДЗ Портал ({user_class})", web_app=WebAppInfo(url=WEB_APP_LAUNCH_URL))],
+        [_make_portal_button(f"🚀 Открыть ДЗ Портал ({user_class})")],
         [
             InlineKeyboardButton(text="🏆 Таблица лидеров", callback_data="open_leaderboard"),
             InlineKeyboardButton(text="⚙️ Уведомления", callback_data="open_settings"),
         ],
     ]
-    if include_web_btn:
+    if include_web_btn and WEB_APP_URL:
         rows.append([InlineKeyboardButton(text="🌐 Войти в браузере / PWA", callback_data="auth_web_login")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -2262,7 +2317,7 @@ async def _ensure_private_verified(message: Message) -> Tuple[bool, str, bool]:
             message,
             "⚠️ <b>Эта группа ещё не привязана к классу.</b>\n\n"
             "Сначала подтвердите свой аккаунт в личке бота или попросите старосту/администратора привязать чат:\n"
-            "<code>/setclass 10-А</code>"
+            "<code>/setclass 9-Б</code>"
         )
         return False, "", True
     await _send_verification_gate(message)
@@ -2285,9 +2340,10 @@ async def _send_web_login_link(target_message: Message, user_id: int) -> None:
         f"\n\n📱 <b>Код для PWA / iPhone</b> <i>(если открываете иконку с экрана Домой)</i>:\n"
         f"<code>{html.escape(short_code)}</code> <i>(нажмите, чтобы скопировать)</i>"
     ) if short_code else ""
+    cls_suffix = f" ({html.escape(user_class)})" if user_class else ""
     await safe_reply(
         target_message,
-        f"🔑 <b>Одноразовый вход в браузер / PWA ({html.escape(user_class)})</b>{code_block}\n\n"
+        f"🔑 <b>Одноразовый вход в браузер / PWA{cls_suffix}</b>{code_block}\n\n"
         f"• Действует <b>10 минут</b> и срабатывает <b>1 раз</b>.\n"
         f"• После входа устройство запоминается на <b>180 дней</b> с автопродлением.\n\n"
         f"⚠️ <i>Никому не пересылайте код и ссылку!</i>",
@@ -2300,7 +2356,9 @@ async def _dispatch_access_request_notifications(req_row: Dict[str, Any]) -> Non
         return
     req_id = int(req_row.get("id") or 0)
     uid = int(req_row.get("telegram_id") or 0)
-    req_cls = normalize_class_name(req_row.get("requested_class"), default=DEFAULT_CLASS_NAME)
+    req_cls = normalize_class_name(req_row.get("requested_class"), default="")
+    if not req_cls:
+        return
     f_name = html.escape(str(req_row.get("full_name") or f"Ученик #{uid}"))
     raw_nick = str(req_row.get("telegram_nick") or "").strip().lstrip("@")
     nick_str = f" (@{html.escape(raw_nick)})" if raw_nick else ""
@@ -2444,8 +2502,9 @@ async def handle_set_time(message: Message, command: CommandObject = None):
         return
     await handle_add_time(message, command)
 
-def format_leaderboard_text(leaders: List[Dict[str, Any]], class_name: str = DEFAULT_CLASS_NAME) -> str:
-    cls_lbl = html.escape(normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME)
+def format_leaderboard_text(leaders: List[Dict[str, Any]], class_name: Optional[str] = None) -> str:
+    norm_cls = normalize_class_name(class_name, default="") if class_name else ""
+    cls_lbl = html.escape(norm_cls) if norm_cls else "класс"
     if not leaders:
         return (
             f"🏆 <b>Таблица лидеров {cls_lbl} класса</b>\n\n"
@@ -2526,7 +2585,10 @@ async def handle_done_callback(callback: CallbackQuery):
 
         reviewer = callback.from_user
         reviewer_db = get_user(reviewer.id) or {"id": reviewer.id, "telegram_nick": f"@{reviewer.username}" if reviewer.username else None}
-        req_cls = normalize_class_name(req_row.get("requested_class"), default=DEFAULT_CLASS_NAME)
+        req_cls = normalize_class_name(req_row.get("requested_class"), default="")
+        if not req_cls:
+            await callback.answer("Некорректный класс в заявке", show_alert=True)
+            return
         is_adm = _is_bot_admin(reviewer)
         if not is_adm and not is_staff_for_class(reviewer_db, req_cls):
             await callback.answer("⛔ Одобрять заявки может только админ или староста этого класса.", show_alert=True)
@@ -2744,7 +2806,8 @@ async def handle_done_callback(callback: CallbackQuery):
     if data_str.startswith("done:"):
         task_id = int(data_str.split(":")[1])
         t_row = get_task_by_id(task_id)
-        if not t_row or (not _is_bot_admin(callback.from_user) and normalize_class_name(t_row.get("class_name"), DEFAULT_CLASS_NAME) != eff_cls):
+        t_cls = normalize_class_name(t_row.get("class_name"), default="") if t_row else ""
+        if not t_row or (not _is_bot_admin(callback.from_user) and (not eff_cls or not t_cls or t_cls != eff_cls)):
             await callback.answer("⛔ Нет доступа к заданиям другого класса", show_alert=True)
             return
         mark_task_done(task_id, callback.from_user.id)
@@ -2802,7 +2865,14 @@ async def handle_contact_verification(message: Message):
     status = res.get("status")
 
     if status in ("verified", "bound"):
-        cls = res.get("class_name") or DEFAULT_CLASS_NAME
+        cls = normalize_class_name(res.get("class_name"), default="")
+        if not cls:
+            await safe_reply(
+                message,
+                "⚠️ Номер подтверждён, но в базе не указан класс. Обратитесь к администратору.",
+                reply_markup=ReplyKeyboardRemove(),
+            )
+            return
         if status == "bound":
             msg = (
                 f"✅ <b>Номер телефона успешно привязан к вашему профилю!</b>\n\n"
@@ -2824,19 +2894,18 @@ async def handle_contact_verification(message: Message):
 
     if status == "already_claimed":
         admin_ids = sorted(get_admin_ids())
+        support_url = (os.getenv("SUPPORT_CONTACT_URL") or "").strip() or (f"tg://user?id={admin_ids[0]}" if admin_ids else "")
         admin_btn = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(
-                text="✉️ Написать администратору",
-                url=f"tg://user?id={admin_ids[0]}" if admin_ids else "https://t.me/swaga_wagaa",
-            )
-        ]])
+            InlineKeyboardButton(text="✉️ Написать администратору", url=support_url)
+        ]]) if support_url else None
         await safe_reply(
             message,
             "⛔ <b>Этот номер уже привязан к другому Telegram-аккаунту.</b>\n\n"
             "Если вы сменили аккаунт или это ошибка базы — свяжитесь с администратором:",
             reply_markup=ReplyKeyboardRemove(),
         )
-        await message.answer("Связь с администратором:", reply_markup=admin_btn)
+        if admin_btn:
+            await message.answer("Связь с администратором:", reply_markup=admin_btn)
         return
 
     if status == "not_found":
@@ -3127,7 +3196,7 @@ async def on_bot_joined_group(event: ChatMemberUpdated):
             "Как привязать группу:\n"
             "1️⃣ Подтвердите номер телефона в личных сообщениях бота и передобавьте меня, <b>или</b>\n"
             "2️⃣ Попросите старосту/администратора класса выполнить в чате команду:\n"
-            "<code>/setclass 10-А</code>"
+            "<code>/setclass 9-Б</code>"
         )
 
     btn = get_portal_keyboard("Открыть в портале", chat_or_type="group", bot_username=uname)
@@ -3359,7 +3428,11 @@ async def handle_notify_all(message: Message, command: CommandObject = None):
     await message.answer(f"📢 Запускаю рассылку напоминаний ({mode_label}) всем ученикам...")
     users = get_all_users(class_name=None, verified_only=True)
     if not users:
-        users = [{"id": message.from_user.id, "class_name": DEFAULT_CLASS_NAME}]
+        au = get_user(message.from_user.id)
+        if isinstance(au, dict) and normalize_class_name(au.get("class_name"), default=""):
+            users = [au]
+        else:
+            users = []
 
     sent_count = 0
     skipped_count = 0
@@ -3369,7 +3442,9 @@ async def handle_notify_all(message: Message, command: CommandObject = None):
         uid = u.get("id")
         if not uid:
             continue
-        u_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        u_cls = normalize_class_name(u.get("class_name"), default="")
+        if not u_cls:
+            continue
         try:
             text, has_tasks = build_reminder_notification(uid, hour=target_hour, class_name=u_cls)
             if has_tasks:
@@ -3581,7 +3656,7 @@ async def handle_add(message: Message, command: CommandObject):
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="✅ Отметить сделанным", callback_data=f"done:{task_id}")],
-        [InlineKeyboardButton(text="🚀 Открыть ДЗ Портал", web_app=WebAppInfo(url=WEB_APP_LAUNCH_URL))]
+        [_make_portal_button("🚀 Открыть ДЗ Портал")]
     ])
 
     await safe_reply(
@@ -3604,7 +3679,8 @@ async def handle_done(message: Message, command: CommandObject):
 
     task_id = int(command.args)
     t_row = get_task_by_id(task_id)
-    if not t_row or (not _is_bot_admin(message.from_user) and normalize_class_name(t_row.get("class_name"), DEFAULT_CLASS_NAME) != eff_cls):
+    t_cls = normalize_class_name(t_row.get("class_name"), default="") if t_row else ""
+    if not t_row or (not _is_bot_admin(message.from_user) and (not eff_cls or not t_cls or t_cls != eff_cls)):
         await safe_reply(message, "❌ Задание не найдено или относится к другому классу.")
         return
 
@@ -3655,7 +3731,8 @@ async def handle_materials(message: Message, command: CommandObject):
 
     task_id = int(command.args)
     t_row = get_task_by_id(task_id)
-    if not t_row or (not _is_bot_admin(message.from_user) and normalize_class_name(t_row.get("class_name"), DEFAULT_CLASS_NAME) != eff_cls):
+    t_cls = normalize_class_name(t_row.get("class_name"), default="") if t_row else ""
+    if not t_row or (not _is_bot_admin(message.from_user) and (not eff_cls or not t_cls or t_cls != eff_cls)):
         await safe_reply(message, "❌ Задание не найдено или относится к другому классу.")
         return
 
@@ -3702,8 +3779,8 @@ async def handle_help(message: Message):
         )
         kb = get_portal_keyboard("Открыть в портале", chat_or_type=message, bot_username=uname)
     else:
-        cls_lbl = html.escape(eff_cls or DEFAULT_CLASS_NAME)
-        header_cls = f"({cls_lbl})" if allowed else "(Школьный ДЗ Портал)"
+        cls_lbl = html.escape(eff_cls) if eff_cls else ""
+        header_cls = f"({cls_lbl})" if (allowed and cls_lbl) else "(Школьный ДЗ Портал)"
         help_text = (
             f"🤖 <b>Команды ДЗ Бота {header_cls}:</b>\n\n"
             "• <b>/start</b> — Главное меню, проверка доступа и запуск приложения\n"
@@ -3766,7 +3843,10 @@ async def handle_text_fallback(message: Message):
                 await safe_reply(message, "✍️ Укажите, пожалуйста, ваши <b>Имя и Фамилию</b> (от 2 до 120 символов):")
                 return
             _AWAITING_ACCESS_NAME.pop(message.from_user.id, None)
-            chosen_cls = normalize_class_name(pending_entry.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            chosen_cls = normalize_class_name(pending_entry.get("class_name"), default="")
+            if not chosen_cls:
+                await safe_reply(message, "⚠️ Не выбран класс для заявки. Выберите класс заново через /start.")
+                return
             nick = f"@{message.from_user.username}" if message.from_user.username else None
             res = create_access_request(
                 message.from_user.id,

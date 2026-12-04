@@ -11,9 +11,9 @@ try:
         is_admin_identity,
         resolve_effective_role,
         is_excluded_analytics_identity,
+        is_staff_for_class,
     )
     from app.database.roster_utils import (
-        DEFAULT_CLASS_NAME,
         normalize_class_name,
         get_default_active_classes,
         generate_opaque_token,
@@ -27,9 +27,9 @@ except ImportError:
         is_admin_identity,
         resolve_effective_role,
         is_excluded_analytics_identity,
+        is_staff_for_class,
     )
     from roster_utils import (
-        DEFAULT_CLASS_NAME,
         normalize_class_name,
         get_default_active_classes,
         generate_opaque_token,
@@ -60,7 +60,7 @@ def init_db():
         telegram_nick TEXT,
         full_name TEXT,
         role TEXT DEFAULT 'student',
-        class_name TEXT DEFAULT '10-А',
+        class_name TEXT,
         is_verified BOOLEAN DEFAULT 0,
         phone_hash TEXT,
         verified_at REAL DEFAULT 0,
@@ -86,7 +86,7 @@ def init_db():
         subject TEXT NOT NULL,
         description TEXT NOT NULL,
         due_date TEXT NOT NULL,
-        class_name TEXT DEFAULT '10-А'
+        class_name TEXT NOT NULL
     )
     """)
 
@@ -280,8 +280,7 @@ def init_db():
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS school_roster (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        phone_hash TEXT NOT NULL UNIQUE,
+        phone_hash TEXT PRIMARY KEY,
         class_name TEXT NOT NULL,
         full_name TEXT,
         is_claimed INTEGER NOT NULL DEFAULT 0,
@@ -293,10 +292,10 @@ def init_db():
     """)
 
     cursor.execute("""
-    CREATE TABLE IF NOT EXISTS access_requests (
+    CREATE TABLE IF NOT EXISTS join_requests (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         telegram_id INTEGER NOT NULL,
-        telegram_nick TEXT,
+        username TEXT,
         full_name TEXT NOT NULL,
         requested_class TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending',
@@ -305,6 +304,32 @@ def init_db():
         created_at REAL DEFAULT 0
     )
     """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS class_schedules (
+        class_name TEXT PRIMARY KEY,
+        days_json TEXT NOT NULL DEFAULT '{}',
+        photo_url TEXT,
+        updated_by INTEGER,
+        created_at REAL DEFAULT 0,
+        updated_at REAL DEFAULT 0
+    )
+    """)
+
+    try:
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='access_requests'")
+        if cursor.fetchone():
+            cursor.execute("""
+                INSERT INTO join_requests (telegram_id, username, full_name, requested_class, status, reviewed_by, reviewed_at, created_at)
+                SELECT ar.telegram_id, ar.telegram_nick, ar.full_name, ar.requested_class, ar.status, ar.reviewed_by, COALESCE(ar.reviewed_at, 0), COALESCE(ar.created_at, 0)
+                FROM access_requests ar
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM join_requests jr
+                    WHERE jr.telegram_id = ar.telegram_id AND COALESCE(jr.created_at, 0) = COALESCE(ar.created_at, 0)
+                )
+            """)
+    except Exception:
+        pass
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS auth_tokens (
@@ -322,7 +347,8 @@ def init_db():
         "CREATE INDEX IF NOT EXISTS idx_sqlite_users_class_role ON users(class_name, role)",
         "CREATE INDEX IF NOT EXISTS idx_sqlite_tasks_class_due ON tasks(class_name, due_date)",
         "CREATE INDEX IF NOT EXISTS idx_sqlite_roster_class ON school_roster(class_name)",
-        "CREATE INDEX IF NOT EXISTS idx_sqlite_req_status ON access_requests(status, created_at DESC)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_sqlite_join_req_one_pending ON join_requests(telegram_id) WHERE status = 'pending'",
+        "CREATE INDEX IF NOT EXISTS idx_sqlite_join_req_status ON join_requests(status, created_at DESC)",
         "CREATE INDEX IF NOT EXISTS idx_sqlite_auth_user ON auth_tokens(user_id, token_type)",
     ):
         try:
@@ -352,12 +378,20 @@ def _normalize_sqlite_user(row_dict: Optional[Dict[str, Any]]) -> Optional[Dict[
     if not isinstance(row_dict, dict):
         return None
     out = dict(row_dict)
-    out["class_name"] = normalize_class_name(out.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
-    out["is_verified"] = bool(out.get("is_verified")) or is_admin_identity(
+    norm_cls = normalize_class_name(out.get("class_name"), default="") or None
+    out["class_name"] = norm_cls
+    is_adm = is_admin_identity(
         user_id=out.get("id"),
         telegram_nick=out.get("telegram_nick"),
         role=out.get("role"),
     )
+    out["role"] = resolve_effective_role(
+        user_id=out.get("id"),
+        telegram_nick=out.get("telegram_nick"),
+        existing_role=out.get("role"),
+    )
+    # Неверифицированный пользователь или пользователь с class_name IS NULL не считается допущенным (кроме админа)
+    out["is_verified"] = bool(is_adm or (bool(out.get("is_verified")) and bool(norm_cls)))
     out["has_phone"] = bool(out.pop("phone_hash", None) or out.get("has_phone"))
     return out
 
@@ -370,6 +404,7 @@ def upsert_user(
     class_name: Optional[str] = None,
     is_verified: Optional[bool] = None,
     overwrite_class: bool = False,
+    allow_clear_nick: bool = False,
 ):
     if telegram_nick and telegram_nick.strip().lower() in ("@ученик_10а", "@ник"):
         telegram_nick = None
@@ -385,32 +420,35 @@ def upsert_user(
             class_name=class_name,
             is_verified=is_verified,
             overwrite_class=overwrite_class,
+            allow_clear_nick=allow_clear_nick,
         )
 
     conn = sqlite3.connect(DB_NAME, timeout=15.0)
     cursor = conn.cursor()
-    cursor.execute("SELECT role, telegram_nick, class_name, is_verified FROM users WHERE id = ?", (user_id,))
+    cursor.execute("SELECT role, telegram_nick, full_name, class_name, is_verified FROM users WHERE id = ?", (user_id,))
     existing_row = cursor.fetchone()
     existing_role = existing_row[0] if existing_row else None
     existing_nick = existing_row[1] if existing_row else None
-    existing_class = existing_row[2] if existing_row else None
-    existing_verified = bool(existing_row[3]) if existing_row and existing_row[3] is not None else None
+    existing_class = existing_row[3] if existing_row else None
+    existing_verified = bool(existing_row[4]) if existing_row and existing_row[4] is not None else None
 
     effective_role = resolve_effective_role(
         user_id=user_id,
-        telegram_nick=telegram_nick or existing_nick,
+        telegram_nick=telegram_nick if allow_clear_nick else (telegram_nick or existing_nick),
         requested_role=role,
         existing_role=existing_role,
     )
 
     if existing_row:
-        if overwrite_class and class_name:
-            eff_class = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        if overwrite_class:
+            eff_class = normalize_class_name(class_name, default="") or None
         else:
-            eff_class = normalize_class_name(existing_class, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            eff_class = normalize_class_name(existing_class, default="") or None
+            if not eff_class and class_name:
+                eff_class = normalize_class_name(class_name, default="") or None
         eff_verified = bool(is_verified) if is_verified is not None else bool(existing_verified)
     else:
-        eff_class = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        eff_class = normalize_class_name(class_name, default="") or None
         if is_verified is not None:
             eff_verified = bool(is_verified)
         else:
@@ -418,12 +456,19 @@ def upsert_user(
 
     if is_admin_identity(user_id=user_id, telegram_nick=telegram_nick or existing_nick, role=effective_role):
         eff_verified = True
+    elif not eff_class:
+        eff_verified = False
 
-    cursor.execute("""
+    if allow_clear_nick:
+        nick_update_sql = "telegram_nick = excluded.telegram_nick,"
+    else:
+        nick_update_sql = "telegram_nick = COALESCE(excluded.telegram_nick, users.telegram_nick),"
+
+    cursor.execute(f"""
     INSERT INTO users (id, telegram_nick, full_name, role, class_name, is_verified, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
-        telegram_nick = COALESCE(excluded.telegram_nick, users.telegram_nick),
+        {nick_update_sql}
         full_name = COALESCE(excluded.full_name, users.full_name),
         role = excluded.role,
         class_name = excluded.class_name,
@@ -456,15 +501,17 @@ def get_all_users(class_name: Optional[str] = None, verified_only: bool = False)
     cursor = conn.cursor()
     clauses = []
     params: List[Any] = []
-    if class_name:
-        norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
-        if norm_cls == DEFAULT_CLASS_NAME:
-            clauses.append("(class_name = ? OR class_name IS NULL)")
-        else:
-            clauses.append("class_name = ?")
+    if class_name is not None:
+        norm_cls = normalize_class_name(class_name, default="")
+        if not norm_cls:
+            conn.close()
+            return []
+        clauses.append("class_name = ?")
         params.append(norm_cls)
     if verified_only:
         clauses.append("is_verified = 1")
+        clauses.append("class_name IS NOT NULL")
+        clauses.append("TRIM(class_name) != ''")
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     cursor.execute(f"SELECT id, telegram_nick, full_name, role, class_name, is_verified, phone_hash, COALESCE(created_at, 0) AS created_at FROM users {where_sql}", params)
     rows = cursor.fetchall()
@@ -473,11 +520,15 @@ def get_all_users(class_name: Optional[str] = None, verified_only: bool = False)
     for r in rows:
         nu = _normalize_sqlite_user(dict(r))
         if nu:
+            if verified_only and not (nu.get("is_verified") and nu.get("class_name")):
+                continue
             out.append(nu)
     return out
 
-def add_task(user_id: int, subject: str, description: str, due_date: str, class_name: str = '10-А', telegram_nick: Optional[str] = None, full_name: Optional[str] = None) -> int:
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+def add_task(user_id: int, subject: str, description: str, due_date: str, class_name: str = '', telegram_nick: Optional[str] = None, full_name: Optional[str] = None) -> int:
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        raise ValueError("class_name is required when creating a task")
     if is_using_supabase():
         res = supabase_db.add_task(user_id, subject, description, due_date, norm_cls, telegram_nick, full_name)
         if res is not None:
@@ -486,7 +537,7 @@ def add_task(user_id: int, subject: str, description: str, due_date: str, class_
     conn = sqlite3.connect(DB_NAME, timeout=15.0)
     cursor = conn.cursor()
     if telegram_nick or full_name:
-        upsert_user(user_id, telegram_nick=telegram_nick, full_name=full_name, class_name=norm_cls)
+        upsert_user(user_id, telegram_nick=telegram_nick, full_name=full_name)
 
     sql = """
     INSERT INTO tasks (user_id, subject, description, due_date, class_name)
@@ -520,11 +571,13 @@ def get_task_by_id(task_id: int) -> Optional[Dict[str, Any]]:
     if not row:
         return None
     d = dict(row)
-    d["class_name"] = normalize_class_name(d.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+    d["class_name"] = normalize_class_name(d.get("class_name"), default="") or None
     return d
 
-def get_pending_tasks(user_id: int, class_name: str = '10-А', include_completed: bool = False) -> List[Dict[str, Any]]:
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+def get_pending_tasks(user_id: int, class_name: Optional[str] = None, include_completed: bool = False) -> List[Dict[str, Any]]:
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return []
     if is_using_supabase():
         return supabase_db.get_pending_tasks(user_id, norm_cls)
 
@@ -532,17 +585,16 @@ def get_pending_tasks(user_id: int, class_name: str = '10-А', include_completed
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
-    cls_filter = "(t.class_name = ? OR t.class_name IS NULL)" if norm_cls == DEFAULT_CLASS_NAME else "t.class_name = ?"
     if include_completed:
-        where_clause = f"WHERE {cls_filter}"
+        where_clause = "WHERE t.class_name = ?"
         params: Tuple[Any, ...] = (user_id, norm_cls)
     else:
-        where_clause = f"WHERE {cls_filter} AND t.id NOT IN (SELECT task_id FROM user_completions WHERE user_id = ?)"
+        where_clause = "WHERE t.class_name = ? AND t.id NOT IN (SELECT task_id FROM user_completions WHERE user_id = ?)"
         params = (user_id, norm_cls, user_id)
 
     sql = f"""
     SELECT t.id, t.user_id, t.subject, t.description, t.due_date,
-           COALESCE(t.class_name, '10-А') as class_name,
+           t.class_name as class_name,
            t.last_edited_by, t.last_edited_by_name, t.last_edited_at,
            COALESCE(u.telegram_nick, '@ученик_' || t.user_id) as author_nick,
            COALESCE(u.full_name, '') as author_name,
@@ -558,7 +610,7 @@ def get_pending_tasks(user_id: int, class_name: str = '10-А', include_completed
     tasks = [dict(r) for r in rows]
     for t in tasks:
         t["completed"] = bool(t.get("completed"))
-        t["class_name"] = normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+        t["class_name"] = normalize_class_name(t.get("class_name"), default="") or None
     conn.close()
     return tasks
 
@@ -568,11 +620,14 @@ def is_feed_temporarily_unavailable() -> bool:
     return False
 
 
-def get_tasks_with_details(user_id: int, class_name: str = '10-А', include_completed: bool = False) -> List[Dict[str, Any]]:
+def get_tasks_with_details(user_id: int, class_name: Optional[str] = None, include_completed: bool = False) -> List[Dict[str, Any]]:
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return []
     if is_using_supabase():
-        return supabase_db.get_pending_tasks_with_details(user_id, class_name, include_completed=include_completed)
+        return supabase_db.get_pending_tasks_with_details(user_id, norm_cls, include_completed=include_completed)
 
-    rows = get_pending_tasks(user_id, class_name, include_completed=include_completed)
+    rows = get_pending_tasks(user_id, norm_cls, include_completed=include_completed)
     if not rows:
         return []
     task_ids = [r["id"] for r in rows]
@@ -613,11 +668,30 @@ _INTERNAL_MATERIAL_PREFIXES = (
     "[ANALYTICS_SNAPSHOT]",
     "[FEEDBACK_SNAPSHOT]",
     "[READ_STATE_SNAPSHOT]",
+    "[COMMENT_MEDIA]",
 )
 
 
+def _get_sqlite_actor_row(cursor, user_id: int) -> Dict[str, Any]:
+    cursor.execute(
+        "SELECT id, telegram_nick, full_name, role, class_name, is_verified FROM users WHERE id = ?",
+        (int(user_id),),
+    )
+    row = cursor.fetchone()
+    if not row:
+        return {"id": int(user_id), "role": "student", "class_name": None, "is_verified": False}
+    return {
+        "id": int(row[0]),
+        "telegram_nick": row[1],
+        "full_name": row[2],
+        "role": row[3] or "student",
+        "class_name": normalize_class_name(row[4], default="") or None,
+        "is_verified": bool(row[5]),
+    }
+
+
 def _authorize_sqlite_task_actor(cursor, task: Dict[str, Any], user_id: Optional[int], action_verb: str) -> tuple[bool, int, str]:
-    """Fail-closed проверка прав автора/админа над заданием (SQLite)."""
+    """Fail-closed проверка прав автора, модератора этого же класса или админа над заданием (SQLite)."""
     try:
         uid = int(user_id or 0)
     except (TypeError, ValueError):
@@ -625,8 +699,13 @@ def _authorize_sqlite_task_actor(cursor, task: Dict[str, Any], user_id: Optional
     if uid <= 0:
         return False, 0, f"{action_verb} задание может только авторизованный пользователь"
 
-    if _is_sqlite_admin(cursor, uid):
+    actor = _get_sqlite_actor_row(cursor, uid)
+    task_cls = normalize_class_name(task.get("class_name"), default="")
+    if is_staff_for_class(actor, task_cls):
         return True, uid, ""
+
+    if not actor.get("is_verified") or not actor.get("class_name") or not task_cls or actor["class_name"] != task_cls:
+        return False, uid, "Нет доступа к заданиям другого класса"
 
     task_author = task.get("user_id")
     try:
@@ -636,7 +715,7 @@ def _authorize_sqlite_task_actor(cursor, task: Dict[str, Any], user_id: Optional
 
     if author_uid <= 0 or author_uid != uid:
         author_nick = task.get("author_nick") or (f"ID {author_uid}" if author_uid > 0 else "Администратор")
-        return False, uid, f"{action_verb} задание может только автор, который его опубликовал ({author_nick})"
+        return False, uid, f"{action_verb} задание может только автор, староста класса или админ ({author_nick})"
     return True, uid, ""
 
 
@@ -727,10 +806,15 @@ def delete_material(material_id: int, user_id: Optional[int] = None) -> bool:
         conn.close()
         return False
 
-    if not _is_sqlite_admin(cursor, uid) and int(uploader_id or 0) != uid:
-        cursor.execute("SELECT user_id FROM tasks WHERE id = ?", (task_id,))
-        t_row = cursor.fetchone()
-        if not t_row or int(t_row[0] or 0) != uid:
+    actor = _get_sqlite_actor_row(cursor, uid)
+    cursor.execute("SELECT user_id, class_name FROM tasks WHERE id = ?", (task_id,))
+    t_row = cursor.fetchone()
+    task_cls = normalize_class_name(t_row[1], default="") if t_row else ""
+    if not is_staff_for_class(actor, task_cls):
+        if not actor.get("is_verified") or not actor.get("class_name") or not task_cls or actor["class_name"] != task_cls:
+            conn.close()
+            return False
+        if int(uploader_id or 0) != uid and (not t_row or int(t_row[0] or 0) != uid):
             conn.close()
             return False
 
@@ -747,8 +831,10 @@ def delete_all_tasks(user_id: int):
     conn.commit()
     conn.close()
 
-def get_today_tasks(user_id: int, date_str: str, class_name: str = "10-А") -> List[Dict[str, Any]]:
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+def get_today_tasks(user_id: int, date_str: str, class_name: Optional[str] = None) -> List[Dict[str, Any]]:
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return []
     tasks = [t for t in get_pending_tasks(user_id, class_name=norm_cls) if str(t.get('due_date')) == str(date_str)]
     task_ids = [t['id'] for t in tasks if 'id' in t]
     if task_ids:
@@ -757,8 +843,10 @@ def get_today_tasks(user_id: int, date_str: str, class_name: str = "10-А") -> L
             t['materials'] = materials_batch.get(t['id'], [])
     return tasks
 
-def get_overdue_tasks(user_id: int, today_str: str, class_name: str = "10-А") -> List[Dict[str, Any]]:
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+def get_overdue_tasks(user_id: int, today_str: str, class_name: Optional[str] = None) -> List[Dict[str, Any]]:
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return []
     tasks = get_pending_tasks(user_id, class_name=norm_cls)
     return [t for t in tasks if str(t.get('due_date')) < str(today_str)]
 
@@ -821,7 +909,7 @@ def get_materials_for_tasks_batch(task_ids: List[int]) -> Dict[int, List[Dict[st
     for r in rows:
         t_id = r["task_id"]
         caption = r["caption"] or ""
-        if caption.startswith("[COMMENT]"):
+        if caption.startswith("[COMMENT]") or caption.startswith(_INTERNAL_MATERIAL_PREFIXES):
             continue
         item = supabase_db.build_material_item(
             mat_id=r["id"],
@@ -1033,8 +1121,10 @@ import os
 _LEADERBOARD_CACHE: Dict[str, Dict[str, Any]] = {}
 LEADERBOARD_CACHE_TTL = 4 * 3600  # 4 часа (14400 секунд)
 
-def get_leaderboard(class_name: str = "10-А", force_refresh: bool = False) -> List[Dict[str, Any]]:
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+def get_leaderboard(class_name: Optional[str] = None, force_refresh: bool = False) -> List[Dict[str, Any]]:
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return []
     if is_using_supabase():
         res = supabase_db.get_leaderboard(norm_cls, force_refresh=force_refresh)
         if res is not None:
@@ -1050,10 +1140,10 @@ def get_leaderboard(class_name: str = "10-А", force_refresh: bool = False) -> L
         conn = sqlite3.connect(DB_NAME, timeout=15.0)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
-        if norm_cls == DEFAULT_CLASS_NAME:
-            cursor.execute("SELECT id, telegram_nick, full_name, role, class_name, is_verified FROM users WHERE (class_name = ? OR class_name IS NULL) AND is_verified = 1", (norm_cls,))
-        else:
-            cursor.execute("SELECT id, telegram_nick, full_name, role, class_name, is_verified FROM users WHERE class_name = ? AND is_verified = 1", (norm_cls,))
+        cursor.execute(
+            "SELECT id, telegram_nick, full_name, role, class_name, is_verified FROM users WHERE class_name = ? AND is_verified = 1",
+            (norm_cls,),
+        )
         users_map = {}
         for row in cursor.fetchall():
             uid = int(row["id"])
@@ -1062,10 +1152,7 @@ def get_leaderboard(class_name: str = "10-А", force_refresh: bool = False) -> L
             users_map[uid] = dict(row)
         verified_uids = set(users_map.keys())
 
-        if norm_cls == DEFAULT_CLASS_NAME:
-            cursor.execute("SELECT id, user_id FROM tasks WHERE class_name = ? OR class_name IS NULL", (norm_cls,))
-        else:
-            cursor.execute("SELECT id, user_id FROM tasks WHERE class_name = ?", (norm_cls,))
+        cursor.execute("SELECT id, user_id FROM tasks WHERE class_name = ?", (norm_cls,))
         task_rows = cursor.fetchall()
         class_task_ids = {int(r["id"]) for r in task_rows}
         t_counts = Counter(int(r["user_id"]) for r in task_rows if r["user_id"] and int(r["user_id"]) in verified_uids)
@@ -1290,9 +1377,11 @@ def set_group_reminder(chat_id: int, is_active: bool, remind_time: Optional[str]
         logger.error(f"Error in set_group_reminder: {e}")
         return False
 
-def get_all_subjects(class_name: str = "10-А") -> List[str]:
+def get_all_subjects(class_name: Optional[str] = None) -> List[str]:
     """Возвращает список всех уникальных предметов класса из базы данных."""
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return []
     if is_using_supabase():
         res = supabase_db.get_all_subjects(norm_cls)
         if res:
@@ -1301,10 +1390,7 @@ def get_all_subjects(class_name: str = "10-А") -> List[str]:
     try:
         conn = sqlite3.connect(DB_NAME, timeout=15.0)
         cursor = conn.cursor()
-        if norm_cls == DEFAULT_CLASS_NAME:
-            cursor.execute("SELECT DISTINCT subject FROM tasks WHERE class_name = ? OR class_name IS NULL ORDER BY subject ASC", (norm_cls,))
-        else:
-            cursor.execute("SELECT DISTINCT subject FROM tasks WHERE class_name = ? ORDER BY subject ASC", (norm_cls,))
+        cursor.execute("SELECT DISTINCT subject FROM tasks WHERE class_name = ? ORDER BY subject ASC", (norm_cls,))
         rows = cursor.fetchall()
         conn.close()
         return [r[0] for r in rows if r[0]]
@@ -1314,11 +1400,13 @@ def get_all_subjects(class_name: str = "10-А") -> List[str]:
 
 def get_class_tasks_for_date(
     date_str: str,
-    class_name: str = "10-А",
+    class_name: Optional[str] = None,
     subject: Union[str, List[str], None] = None
 ) -> List[Dict[str, Any]]:
     """Возвращает все домашние задания класса на конкретную дату с прикрепленными материалами."""
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return []
     if is_using_supabase():
         res = supabase_db.get_class_tasks_for_date(date_str, norm_cls, subject)
         if res is not None:
@@ -1328,15 +1416,14 @@ def get_class_tasks_for_date(
         conn = sqlite3.connect(DB_NAME, timeout=15.0)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
-        cls_filter = "(t.class_name = ? OR t.class_name IS NULL)" if norm_cls == DEFAULT_CLASS_NAME else "t.class_name = ?"
-        sql = f"""
+        sql = """
         SELECT t.*,
                COALESCE(u.telegram_nick, '@ученик_' || t.user_id) as author_nick,
                COALESCE(u.full_name, '') as author_name,
                COALESCE(u.role, 'student') as role
         FROM tasks t
         LEFT JOIN users u ON t.user_id = u.id
-        WHERE t.due_date = ? AND {cls_filter}
+        WHERE t.due_date = ? AND t.class_name = ?
         ORDER BY t.subject ASC, t.id ASC
         """
         cursor.execute(sql, (date_str, norm_cls))
@@ -1366,11 +1453,13 @@ def get_class_tasks_for_date(
 def get_upcoming_tasks_for_subject(
     subject_query: Union[str, List[str]],
     start_date_str: str,
-    class_name: str = "10-А",
+    class_name: Optional[str] = None,
     limit: int = 5
 ) -> List[Dict[str, Any]]:
     """Возвращает ближайшие задания по предмету начиная со start_date_str."""
-    norm_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return []
     if is_using_supabase():
         res = supabase_db.get_upcoming_tasks_for_subject(subject_query, start_date_str, norm_cls, limit)
         if res is not None:
@@ -1380,15 +1469,14 @@ def get_upcoming_tasks_for_subject(
         conn = sqlite3.connect(DB_NAME, timeout=15.0)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
-        cls_filter = "(t.class_name = ? OR t.class_name IS NULL)" if norm_cls == DEFAULT_CLASS_NAME else "t.class_name = ?"
-        sql = f"""
+        sql = """
         SELECT t.*,
                COALESCE(u.telegram_nick, '@ученик_' || t.user_id) as author_nick,
                COALESCE(u.full_name, '') as author_name,
                COALESCE(u.role, 'student') as role
         FROM tasks t
         LEFT JOIN users u ON t.user_id = u.id
-        WHERE t.due_date >= ? AND {cls_filter}
+        WHERE t.due_date >= ? AND t.class_name = ?
         ORDER BY t.due_date ASC, t.id ASC
         """
         cursor.execute(sql, (start_date_str, norm_cls))
@@ -1478,8 +1566,8 @@ def get_task_comments(task_id: int) -> List[Dict[str, Any]]:
         cursor = conn.cursor()
         sql = """
             SELECT c.id, c.task_id, c.user_id, c.text, c.created_at,
-                   COALESCE(NULLIF(c.author_name, ''), u.full_name, 'Ученик') as author_name,
-                   COALESCE(NULLIF(c.author_nick, ''), u.telegram_nick, '@ученик_' || c.user_id) as author_nick,
+                   COALESCE(NULLIF(u.full_name, ''), NULLIF(c.author_name, ''), 'Ученик') as author_name,
+                   COALESCE(NULLIF(u.telegram_nick, ''), NULLIF(c.author_nick, ''), '@ученик_' || c.user_id) as author_nick,
                    COALESCE(u.role, 'student') as author_role
             FROM task_comments c
             LEFT JOIN users u ON c.user_id = u.id
@@ -1540,7 +1628,7 @@ def get_last_comments_batch(task_ids: List[int]) -> Dict[int, Optional[Dict[str,
         placeholders = ",".join("?" for _ in task_ids)
         sql = f"""
             SELECT c.id, c.task_id, c.user_id, c.text, c.created_at,
-                   COALESCE(NULLIF(c.author_name, ''), u.full_name, u.telegram_nick, 'Ученик') as author_name
+                   COALESCE(NULLIF(u.full_name, ''), u.telegram_nick, NULLIF(c.author_name, ''), 'Ученик') as author_name
             FROM task_comments c
             LEFT JOIN users u ON c.user_id = u.id
             WHERE c.task_id IN ({placeholders})
@@ -1550,7 +1638,7 @@ def get_last_comments_batch(task_ids: List[int]) -> Dict[int, Optional[Dict[str,
         for r in cursor.fetchall():
             t_id = r["task_id"]
             text_val = str(r["text"] or "").strip()
-            has_photo = text_val.startswith("[PHOTO]") or text_val.startswith("📷")
+            has_photo = text_val.startswith(("[PHOTO]", "[PHOTO:", "📷"))
             result[t_id] = {
                 "id": r["id"],
                 "user_id": r["user_id"],
@@ -1595,11 +1683,27 @@ def delete_task_comment(comment_id: Any, user_id: int = 0) -> bool:
     try:
         conn = sqlite3.connect(DB_NAME, timeout=15.0)
         cursor = conn.cursor()
-        is_admin = _is_sqlite_admin(cursor, uid)
-        if not is_admin:
-            cursor.execute("SELECT user_id FROM task_comments WHERE id = ?", (comment_id,))
-            c_row = cursor.fetchone()
-            if not c_row or int(c_row[0] or 0) != uid:
+        actor = _get_sqlite_actor_row(cursor, uid)
+        cursor.execute(
+            """
+            SELECT c.user_id, t.class_name
+            FROM task_comments c
+            LEFT JOIN tasks t ON c.task_id = t.id
+            WHERE c.id = ?
+            """,
+            (comment_id,),
+        )
+        c_row = cursor.fetchone()
+        if not c_row:
+            conn.close()
+            return False
+        author_uid = int(c_row[0] or 0)
+        task_cls = normalize_class_name(c_row[1], default="")
+        if not is_staff_for_class(actor, task_cls):
+            if not actor.get("is_verified") or not actor.get("class_name") or actor["class_name"] != task_cls:
+                conn.close()
+                return False
+            if author_uid != uid:
                 conn.close()
                 return False
         cursor.execute("DELETE FROM task_comments WHERE id = ?", (comment_id,))
@@ -2372,6 +2476,11 @@ def get_available_classes() -> List[str]:
             norm = normalize_class_name(c)
             if norm:
                 found.add(norm)
+        cur.execute("SELECT DISTINCT class_name FROM class_schedules")
+        for (c,) in cur.fetchall():
+            norm = normalize_class_name(c)
+            if norm:
+                found.add(norm)
         conn.close()
     except Exception as e:
         logger.warning(f"get_available_classes sqlite note: {e}")
@@ -2400,6 +2509,16 @@ def get_class_moderators(class_name: str) -> List[Dict[str, Any]]:
         return []
 
 
+def _normalize_join_request_row(row: Any) -> Optional[Dict[str, Any]]:
+    if not row:
+        return None
+    d = dict(row)
+    uname = d.get("username") or d.get("telegram_nick") or None
+    d["username"] = uname
+    d["telegram_nick"] = uname
+    return d
+
+
 def set_user_role_and_class(
     user_id: int,
     *,
@@ -2415,6 +2534,10 @@ def set_user_role_and_class(
         return False
     uid = int(user_id)
     now_ts = time.time()
+    norm_role = None
+    if role is not None:
+        r_low = str(role).strip().lower()
+        norm_role = "moderator" if r_low == "teacher" else (r_low if r_low in ("student", "moderator", "admin") else "student")
     try:
         existing = get_user(uid)
         conn = sqlite3.connect(DB_NAME, timeout=15.0)
@@ -2422,12 +2545,12 @@ def set_user_role_and_class(
         if existing:
             sets = []
             vals: List[Any] = []
-            if role is not None:
+            if norm_role is not None:
                 sets.append("role = ?")
-                vals.append(role)
+                vals.append(norm_role)
             if class_name is not None:
                 sets.append("class_name = ?")
-                vals.append(normalize_class_name(class_name, default=DEFAULT_CLASS_NAME))
+                vals.append(normalize_class_name(class_name, default="") or None)
             if is_verified is not None:
                 sets.append("is_verified = ?")
                 vals.append(1 if is_verified else 0)
@@ -2438,11 +2561,11 @@ def set_user_role_and_class(
                 vals.append(uid)
                 cur.execute(f"UPDATE users SET {', '.join(sets)} WHERE id = ?", vals)
         else:
-            eff_cls = normalize_class_name(class_name, default=DEFAULT_CLASS_NAME)
-            eff_ver = 1 if (is_verified if is_verified is not None else is_admin_identity(user_id=uid, role=role)) else 0
+            eff_cls = normalize_class_name(class_name, default="") or None
+            eff_ver = 1 if (is_verified if is_verified is not None else is_admin_identity(user_id=uid, role=norm_role)) else 0
             cur.execute(
                 "INSERT INTO users (id, role, class_name, is_verified, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (uid, role or "student", eff_cls, eff_ver, now_ts if eff_ver else 0.0, now_ts),
+                (uid, norm_role or "student", eff_cls, eff_ver, now_ts if eff_ver else 0.0, now_ts),
             )
         conn.commit()
         conn.close()
@@ -2495,7 +2618,7 @@ def verify_user_by_phone_hash(
         cur.execute("SELECT * FROM users WHERE id = ?", (uid,))
         existing_row = cur.fetchone()
         existing_user = _normalize_sqlite_user(dict(existing_row)) if existing_row else None
-        already_verified = bool(existing_user and existing_user.get("is_verified"))
+        already_verified = bool(existing_user and existing_user.get("is_verified") and existing_user.get("class_name"))
 
         cur.execute("SELECT * FROM school_roster WHERE phone_hash = ?", (phone_hash,))
         roster_row = cur.fetchone()
@@ -2506,7 +2629,10 @@ def verify_user_by_phone_hash(
                 conn.close()
                 return {"status": "already_claimed", "detail": "Этот номер уже использован другим учеником"}
 
-            roster_cls = normalize_class_name(roster_row["class_name"], default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            roster_cls = normalize_class_name(roster_row["class_name"], default="")
+            if not roster_cls:
+                conn.close()
+                return {"status": "error", "detail": "В записи реестра не указан класс"}
             roster_name = (roster_row["full_name"] or "").strip() or None
             final_name = clean_name or (existing_user.get("full_name") if existing_user else None) or roster_name
 
@@ -2523,10 +2649,12 @@ def verify_user_by_phone_hash(
                 status_out = "verified"
             else:
                 eff_cls = (
-                    normalize_class_name(existing_user.get("class_name"), default=DEFAULT_CLASS_NAME)
+                    normalize_class_name(existing_user.get("class_name"), default="")
                     if already_verified
                     else roster_cls
                 )
+                if not eff_cls:
+                    eff_cls = roster_cls
                 cur.execute(
                     """
                     UPDATE users
@@ -2543,11 +2671,11 @@ def verify_user_by_phone_hash(
                 status_out = "bound" if already_verified else "verified"
 
             cur.execute(
-                "UPDATE school_roster SET is_claimed = 1, claimed_by_telegram_id = ?, claimed_at = ?, updated_at = ? WHERE id = ?",
-                (uid, now_ts, now_ts, roster_row["id"]),
+                "UPDATE school_roster SET is_claimed = 1, claimed_by_telegram_id = ?, claimed_at = ?, updated_at = ? WHERE phone_hash = ?",
+                (uid, now_ts, now_ts, phone_hash),
             )
             cur.execute(
-                "UPDATE access_requests SET status = 'approved', reviewed_at = ? WHERE telegram_id = ? AND status = 'pending'",
+                "UPDATE join_requests SET status = 'approved', reviewed_at = ? WHERE telegram_id = ? AND status = 'pending'",
                 (now_ts, uid),
             )
             conn.commit()
@@ -2564,12 +2692,12 @@ def verify_user_by_phone_hash(
             conn.close()
             return {
                 "status": "bound",
-                "class_name": normalize_class_name(existing_user.get("class_name"), default=DEFAULT_CLASS_NAME),
+                "class_name": normalize_class_name(existing_user.get("class_name"), default="") or None,
                 "full_name": existing_user.get("full_name") or clean_name or "",
             }
 
         if not existing_user:
-            upsert_user(uid, telegram_nick=clean_nick, full_name=clean_name, is_verified=False)
+            upsert_user(uid, telegram_nick=clean_nick, full_name=clean_name, class_name=None, is_verified=False)
         conn.close()
         return {"status": "not_found"}
     except Exception as e:
@@ -2589,46 +2717,60 @@ def create_access_request(
         )
 
     uid = int(telegram_id or 0)
-    cls_norm = normalize_class_name(requested_class)
+    cls_norm = normalize_class_name(requested_class, default="")
     clean_name = (full_name or "").strip()[:120]
     clean_nick = (telegram_nick or "").strip()[:64] or None
     if uid <= 0 or not cls_norm or not clean_name:
         return {"created": False, "detail": "Укажите ФИО и класс"}
 
+    # Пользователь остаётся с class_name = NULL, is_verified = False до одобрения заявки
     if not get_user(uid):
-        upsert_user(uid, telegram_nick=clean_nick, full_name=clean_name, class_name=cls_norm, is_verified=False)
+        upsert_user(uid, telegram_nick=clean_nick, full_name=clean_name, class_name=None, is_verified=False)
 
     now_ts = time.time()
     conn = sqlite3.connect(DB_NAME, timeout=15.0)
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
     cur.execute(
-        "SELECT * FROM access_requests WHERE telegram_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+        "SELECT * FROM join_requests WHERE telegram_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
         (uid,),
     )
     existing = cur.fetchone()
     if existing:
         cur.execute(
-            "UPDATE access_requests SET full_name = ?, requested_class = ?, telegram_nick = COALESCE(?, telegram_nick) WHERE id = ?",
+            "UPDATE join_requests SET full_name = ?, requested_class = ?, username = COALESCE(?, username) WHERE id = ?",
             (clean_name, cls_norm, clean_nick, existing["id"]),
         )
         conn.commit()
-        cur.execute("SELECT * FROM access_requests WHERE id = ?", (existing["id"],))
-        saved = dict(cur.fetchone())
+        cur.execute("SELECT * FROM join_requests WHERE id = ?", (existing["id"],))
+        saved = _normalize_join_request_row(cur.fetchone())
         conn.close()
         return {"created": True, "updated": True, "request": saved}
 
-    cur.execute(
-        """
-        INSERT INTO access_requests (telegram_id, telegram_nick, full_name, requested_class, status, created_at)
-        VALUES (?, ?, ?, ?, 'pending', ?)
-        """,
-        (uid, clean_nick, clean_name, cls_norm, now_ts),
-    )
-    req_id = cur.lastrowid
-    conn.commit()
-    cur.execute("SELECT * FROM access_requests WHERE id = ?", (req_id,))
-    saved = dict(cur.fetchone())
+    try:
+        cur.execute(
+            """
+            INSERT INTO join_requests (telegram_id, username, full_name, requested_class, status, created_at)
+            VALUES (?, ?, ?, ?, 'pending', ?)
+            """,
+            (uid, clean_nick, clean_name, cls_norm, now_ts),
+        )
+        req_id = cur.lastrowid
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        cur.execute(
+            "SELECT * FROM join_requests WHERE telegram_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+            (uid,),
+        )
+        row_dup = _normalize_join_request_row(cur.fetchone())
+        conn.close()
+        if row_dup:
+            return {"created": True, "updated": True, "request": row_dup}
+        return {"created": False, "detail": "У вас уже есть активная заявка на рассмотрении"}
+
+    cur.execute("SELECT * FROM join_requests WHERE id = ?", (req_id,))
+    saved = _normalize_join_request_row(cur.fetchone())
     conn.close()
     return {"created": True, "updated": False, "request": saved}
 
@@ -2642,12 +2784,12 @@ def get_pending_access_request(telegram_id: int) -> Optional[Dict[str, Any]]:
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
     cur.execute(
-        "SELECT * FROM access_requests WHERE telegram_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+        "SELECT * FROM join_requests WHERE telegram_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
         (int(telegram_id),),
     )
     row = cur.fetchone()
     conn.close()
-    return dict(row) if row else None
+    return _normalize_join_request_row(row)
 
 
 def get_access_request_by_id(request_id: int) -> Optional[Dict[str, Any]]:
@@ -2658,10 +2800,46 @@ def get_access_request_by_id(request_id: int) -> Optional[Dict[str, Any]]:
     conn = sqlite3.connect(DB_NAME, timeout=10.0)
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
-    cur.execute("SELECT * FROM access_requests WHERE id = ?", (int(request_id),))
+    cur.execute("SELECT * FROM join_requests WHERE id = ?", (int(request_id),))
     row = cur.fetchone()
     conn.close()
-    return dict(row) if row else None
+    return _normalize_join_request_row(row)
+
+
+def list_access_requests(
+    class_name: Optional[str] = None,
+    status: str = "pending",
+    limit: int = 100,
+) -> List[Dict[str, Any]]:
+    if is_using_supabase():
+        return supabase_db.list_access_requests_supabase(class_name=class_name, status=status, limit=limit)
+    norm_cls = normalize_class_name(class_name, default="") if class_name else ""
+    st = (status or "").strip().lower()
+    lim = max(1, min(500, int(limit or 100)))
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        clauses = []
+        params: List[Any] = []
+        if norm_cls:
+            clauses.append("requested_class = ?")
+            params.append(norm_cls)
+        if st and st != "all":
+            clauses.append("status = ?")
+            params.append(st)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(lim)
+        cur.execute(
+            f"SELECT * FROM join_requests {where_sql} ORDER BY id DESC LIMIT ?",
+            tuple(params),
+        )
+        rows = cur.fetchall() or []
+        conn.close()
+        return [r for r in (_normalize_join_request_row(x) for x in rows) if r]
+    except Exception as e:
+        logger.warning(f"list_access_requests sqlite note: {e}")
+        return []
 
 
 def resolve_access_request(request_id: int, approve: bool, reviewer_id: int) -> Optional[Dict[str, Any]]:
@@ -2674,28 +2852,137 @@ def resolve_access_request(request_id: int, approve: bool, reviewer_id: int) -> 
     conn = sqlite3.connect(DB_NAME, timeout=15.0)
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
-    cur.execute("SELECT * FROM access_requests WHERE id = ? AND status = 'pending'", (int(request_id),))
+    cur.execute("SELECT * FROM join_requests WHERE id = ? AND status = 'pending'", (int(request_id),))
     row = cur.fetchone()
     if not row:
         conn.close()
         return None
+    cls_norm = normalize_class_name(row["requested_class"], default="")
+    if approve and not cls_norm:
+        conn.close()
+        return None
     cur.execute(
-        "UPDATE access_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
+        "UPDATE join_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
         (new_status, int(reviewer_id) if reviewer_id else None, now_ts, int(request_id)),
     )
     uid = int(row["telegram_id"])
-    cls_norm = normalize_class_name(row["requested_class"], default=DEFAULT_CLASS_NAME)
     if approve:
         cur.execute(
             "UPDATE users SET is_verified = 1, class_name = ?, full_name = COALESCE(NULLIF(?, ''), full_name), verified_at = ? WHERE id = ?",
             (cls_norm, row["full_name"], now_ts, uid),
         )
     conn.commit()
-    cur.execute("SELECT * FROM access_requests WHERE id = ?", (int(request_id),))
-    updated = dict(cur.fetchone())
+    cur.execute("SELECT * FROM join_requests WHERE id = ?", (int(request_id),))
+    updated = _normalize_join_request_row(cur.fetchone())
     conn.close()
     _LEADERBOARD_CACHE.clear()
     return updated
+
+
+def get_class_schedule(class_name: Optional[str]) -> Optional[Dict[str, Any]]:
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return None
+    if is_using_supabase():
+        return supabase_db.get_class_schedule_supabase(norm_cls)
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        cur.execute("SELECT class_name, days_json, photo_url, updated_by, created_at, updated_at FROM class_schedules WHERE class_name = ?", (norm_cls,))
+        row = cur.fetchone()
+        conn.close()
+        if not row:
+            return None
+        try:
+            days = json.loads(row["days_json"] or "{}")
+            if not isinstance(days, dict):
+                days = {}
+        except Exception:
+            days = {}
+        return {
+            "class_name": norm_cls,
+            "days": days,
+            "photo_url": row["photo_url"] or None,
+            "updated_by": row["updated_by"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+    except Exception as e:
+        logger.warning(f"get_class_schedule sqlite note: {e}")
+        return None
+
+
+def upsert_class_schedule(
+    class_name: Optional[str],
+    days: Dict[str, Any],
+    *,
+    photo_url: Optional[str] = None,
+    updated_by: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls or not isinstance(days, dict):
+        return None
+    if is_using_supabase():
+        return supabase_db.upsert_class_schedule_supabase(norm_cls, days, photo_url=photo_url, updated_by=updated_by)
+    now_ts = time.time()
+    raw_json = json.dumps(days, ensure_ascii=False)
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=15.0)
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO class_schedules (class_name, days_json, photo_url, updated_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(class_name) DO UPDATE SET
+                days_json = excluded.days_json,
+                photo_url = excluded.photo_url,
+                updated_by = excluded.updated_by,
+                updated_at = excluded.updated_at
+            """,
+            (norm_cls, raw_json, photo_url, int(updated_by) if updated_by else None, now_ts, now_ts),
+        )
+        conn.commit()
+        conn.close()
+        return get_class_schedule(norm_cls)
+    except Exception as e:
+        logger.error(f"upsert_class_schedule sqlite error: {e}")
+        return None
+
+
+def delete_class_schedule(class_name: Optional[str]) -> bool:
+    norm_cls = normalize_class_name(class_name, default="")
+    if not norm_cls:
+        return False
+    if is_using_supabase():
+        return supabase_db.delete_class_schedule_supabase(norm_cls)
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=15.0)
+        cur = conn.cursor()
+        cur.execute("DELETE FROM class_schedules WHERE class_name = ?", (norm_cls,))
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        logger.error(f"delete_class_schedule sqlite error: {e}")
+        return False
+
+
+def get_scheduled_classes() -> List[str]:
+    if is_using_supabase():
+        return supabase_db.get_scheduled_classes_supabase()
+    try:
+        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+        cur = conn.cursor()
+        cur.execute("SELECT DISTINCT class_name FROM class_schedules")
+        rows = cur.fetchall() or []
+        conn.close()
+        found = {normalize_class_name(r[0], default="") for r in rows if r and r[0]}
+        found.discard("")
+        return sorted(found, key=_class_sort_key)
+    except Exception as e:
+        logger.warning(f"get_scheduled_classes sqlite note: {e}")
+        return []
 
 
 def create_auth_token(

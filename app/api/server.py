@@ -59,6 +59,11 @@ try:
         get_user_by_session_token,
         extend_auth_session,
         revoke_auth_token,
+        get_class_schedule,
+        upsert_class_schedule,
+        delete_class_schedule,
+        list_access_requests,
+        get_scheduled_classes,
     )
     from app.database.admin_config import (
         is_admin_identity,
@@ -68,7 +73,6 @@ try:
         is_staff_for_class,
     )
     from app.database.roster_utils import (
-        DEFAULT_CLASS_NAME,
         normalize_class_name,
         hash_phone,
         is_phone_hash_configured,
@@ -128,6 +132,11 @@ except ImportError:
         get_user_by_session_token,
         extend_auth_session,
         revoke_auth_token,
+        get_class_schedule,
+        upsert_class_schedule,
+        delete_class_schedule,
+        list_access_requests,
+        get_scheduled_classes,
     )
     from admin_config import (
         is_admin_identity,
@@ -137,7 +146,6 @@ except ImportError:
         is_staff_for_class,
     )
     from roster_utils import (
-        DEFAULT_CLASS_NAME,
         normalize_class_name,
         hash_phone,
         is_phone_hash_configured,
@@ -249,15 +257,44 @@ def _get_cached_index_payload() -> tuple[bytes, bytes, str]:
         _INDEX_CACHE["etag"] = etag
     return _INDEX_CACHE["bytes"], _INDEX_CACHE["gz_bytes"], _INDEX_CACHE["etag"]
 
+_PUBLIC_BOT_USERNAME_CACHE: Optional[str] = None
+
+
+def _get_public_bot_username() -> str:
+    global _PUBLIC_BOT_USERNAME_CACHE
+    env_un = (os.getenv("BOT_USERNAME") or os.getenv("TELEGRAM_BOT_USERNAME") or "").strip().lstrip("@")
+    if env_un:
+        _PUBLIC_BOT_USERNAME_CACHE = env_un
+        return env_un
+    if _PUBLIC_BOT_USERNAME_CACHE:
+        return _PUBLIC_BOT_USERNAME_CACHE
+    bot_token = (os.getenv("BOT_TOKEN") or "").strip()
+    if bot_token and "TEST_" not in bot_token:
+        try:
+            r = httpx.get(f"https://api.telegram.org/bot{bot_token}/getMe", timeout=2.0)
+            if r.status_code == 200:
+                un = str(((r.json() or {}).get("result") or {}).get("username") or "").strip().lstrip("@")
+                if un:
+                    _PUBLIC_BOT_USERNAME_CACHE = un
+                    return un
+        except Exception:
+            pass
+    return "my_hw_manager_bot"
+
+
 async def _prewarm_backend_caches():
     """Прогревает TLS-пул Supabase, ленту заданий, рейтинг и index.html при старте сервера."""
     try:
-        await asyncio.gather(
-            asyncio.to_thread(get_tasks_with_details, 0),
-            asyncio.to_thread(get_leaderboard, "10-А"),
+        avail = await asyncio.to_thread(get_available_classes)
+        warm_tasks = [
             asyncio.to_thread(_get_cached_index_payload),
-        )
-        logger.info("⚡ [Startup] Кэши заданий, рейтинга и index.html успешно прогреты")
+            asyncio.to_thread(_get_public_bot_username),
+        ]
+        for cls in (avail or [])[:4]:
+            warm_tasks.append(asyncio.to_thread(lambda c=cls: get_tasks_with_details(0, class_name=c)))
+            warm_tasks.append(asyncio.to_thread(get_leaderboard, cls))
+        await asyncio.gather(*warm_tasks)
+        logger.info("⚡ [Startup] Кэши индекса и активных классов успешно прогреты")
     except Exception as e:
         logger.warning(f"Startup prewarm warning: {e}")
 
@@ -808,13 +845,13 @@ def build_content_disposition(
     disp = "attachment" if disposition == "attachment" else "inline"
     return f'{disp}; filename="{ascii_name}"; filename*=UTF-8\'\'{utf8_encoded}'
 
-def optimize_image_bytes(image_bytes: bytes, max_dim: int = 1600, quality: int = 80) -> tuple[bytes, str]:
+def optimize_image_bytes(image_bytes: bytes, max_dim: int = 1280, quality: int = 78) -> tuple[bytes, str]:
     """
     Интеллектуальная оптимизация и сжатие загружаемых фото:
     - Автоматически выравнивает ориентацию по EXIF смартфонов (устраняет перевернутые фото).
     - Защищает память от image decompression bombs (MAX_IMAGE_PIXELS = 40M).
-    - Уменьшает гигантские снимки смартфонов (4000px -> до 1600px по длинной стороне).
-    - Сохраняет в прогрессивный JPEG с качеством 80%.
+    - Уменьшает гигантские снимки смартфонов (4000px -> до 1280px по длинной стороне).
+    - Сохраняет в прогрессивный JPEG с качеством 78% для экономии Supabase Storage.
     """
     try:
         from PIL import Image, ImageOps, ImageFile
@@ -871,6 +908,7 @@ _INTERNAL_MATERIAL_PREFIXES = (
     "[FEEDBACK_SNAPSHOT]",
     "[READ_STATE_SNAPSHOT]",
     "[COMMENT]",
+    "[COMMENT_MEDIA]",
 )
 
 
@@ -1083,10 +1121,10 @@ def _resolve_verified_actor_and_class(
     request: Optional[Request],
     claimed_user_id: Optional[int] = None,
     requested_class: Optional[str] = None,
-) -> Tuple[int, Dict[str, Any], str, bool]:
+) -> Tuple[int, Dict[str, Any], Optional[str], bool]:
     """
-    Проверяет: (1) криптографическую сессию/initData, (2) is_verified == True или роль администратора,
-    (3) возвращает (uid, user_dict, effective_class_name, is_admin).
+    Проверяет: (1) криптографическую сессию/initData, (2) is_verified == True и наличие class_name
+    (или роль администратора), (3) возвращает (uid, user_dict, effective_class_name, is_admin).
     """
     uid, _ = _resolve_authenticated_uid(request, claimed_user_id, require_positive=True)
     if uid <= 0 or uid == 12345:
@@ -1100,26 +1138,45 @@ def _resolve_verified_actor_and_class(
     )
     if is_adm:
         if not u:
-            upsert_user(uid, role="admin", class_name=DEFAULT_CLASS_NAME, is_verified=True)
-            u = get_user(uid) or {"id": uid, "role": "admin", "class_name": DEFAULT_CLASS_NAME, "is_verified": True}
-        eff_cls = normalize_class_name(requested_class, default="") or normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+            upsert_user(uid, role="admin", is_verified=True)
+            u = get_user(uid) or {"id": uid, "role": "admin", "class_name": None, "is_verified": True}
+        eff_cls = normalize_class_name(requested_class, default="") or normalize_class_name(u.get("class_name"), default="") or None
         return uid, u, eff_cls, True
 
     if not isinstance(u, dict) or not bool(u.get("is_verified")):
         raise HTTPException(status_code=403, detail="verification_required")
 
-    user_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
+    user_cls = normalize_class_name(u.get("class_name"), default="")
+    if not user_cls:
+        raise HTTPException(status_code=403, detail="verification_required")
     return uid, u, user_cls, False
 
 
-def _authorize_task_edit_access(task: Dict[str, Any], uid: int, *, user_class: Optional[str] = None, is_admin: Optional[bool] = None) -> None:
+def _authorize_task_edit_access(
+    task: Dict[str, Any],
+    uid: int,
+    *,
+    user_class: Optional[str] = None,
+    is_admin: Optional[bool] = None,
+    actor_user: Optional[Dict[str, Any]] = None,
+) -> None:
+    u_row = actor_user if isinstance(actor_user, dict) else get_user(uid)
     adm = _is_admin_user(uid) if is_admin is None else bool(is_admin)
-    if adm:
+    if adm or is_admin_identity(
+        user_id=uid,
+        telegram_nick=u_row.get("telegram_nick") if isinstance(u_row, dict) else None,
+        role=u_row.get("role") if isinstance(u_row, dict) else None,
+    ):
         return
-    if user_class:
-        t_cls = normalize_class_name(task.get("class_name"), default=DEFAULT_CLASS_NAME) or DEFAULT_CLASS_NAME
-        if t_cls != normalize_class_name(user_class, default=DEFAULT_CLASS_NAME):
-            raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
+    t_cls = normalize_class_name((task or {}).get("class_name"), default="")
+    u_cls = normalize_class_name(
+        user_class or (u_row.get("class_name") if isinstance(u_row, dict) else None),
+        default="",
+    )
+    if not u_cls or not t_cls or t_cls != u_cls:
+        raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
+    if is_staff_for_class(u_row, t_cls):
+        return
     try:
         task_author = int(task.get("user_id") or 0)
     except (TypeError, ValueError):
@@ -1280,7 +1337,8 @@ def _issue_verified_browser_session(uid: int) -> tuple[Optional[str], Optional[D
         telegram_nick=u.get("telegram_nick") if isinstance(u, dict) else None,
         role=u.get("role") if isinstance(u, dict) else None,
     )
-    if not is_adm and (not isinstance(u, dict) or not bool(u.get("is_verified"))):
+    eff_cls = normalize_class_name(u.get("class_name"), default="") if isinstance(u, dict) else ""
+    if not is_adm and (not isinstance(u, dict) or not bool(u.get("is_verified")) or not eff_cls):
         return None, u, False
     sess_tok = create_auth_token(uid, token_type="session", ttl_seconds=_SESSION_TTL_SECONDS)
     return sess_tok, u, True
@@ -1346,10 +1404,10 @@ def api_exchange_short_login_code(req: AuthCodeExchangeRequest, request: Request
     _set_session_cookie(response, request, sess_tok)
     response.headers["Cache-Control"] = "no-store"
     eff_class = (
-        normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME)
+        normalize_class_name(u.get("class_name"), default="")
         if isinstance(u, dict) and u.get("class_name")
-        else DEFAULT_CLASS_NAME
-    )
+        else ""
+    ) or None
     return {
         "status": "ok",
         "authenticated": True,
@@ -1602,7 +1660,8 @@ def _resolve_material_payload(material_id: int) -> Dict[str, Any]:
             filename = os.path.basename(fname_part.strip()) or f"file_{material_id}.bin"
             media_type = guess_file_mime(filename)
         else:
-            caption = cap or f"material_{material_id}.jpg"
+            clean_cap = cap[15:] if cap.startswith("[COMMENT_MEDIA]") else cap
+            caption = clean_cap or f"material_{material_id}.jpg"
             filename = caption if caption.lower().endswith((".jpg", ".png", ".jpeg", ".webp", ".gif")) else f"{caption}.jpg"
             media_type = "image/jpeg"
 
@@ -1662,15 +1721,15 @@ def download_material(material_id: int, request: Request, mt: Optional[str] = No
         role=u.get("role") if isinstance(u, dict) else None,
     )
     if not is_adm:
-        if not isinstance(u, dict) or not bool(u.get("is_verified")):
+        u_cls = normalize_class_name(u.get("class_name"), default="") if isinstance(u, dict) else ""
+        if not isinstance(u, dict) or not bool(u.get("is_verified")) or not u_cls:
             raise HTTPException(status_code=403, detail="verification_required")
         t_id = int(mat.get("task_id") or 0)
         if t_id > 0:
             t_row = get_task_by_id(t_id)
             if t_row:
-                t_cls = normalize_class_name(t_row.get("class_name"), default=DEFAULT_CLASS_NAME)
-                u_cls = normalize_class_name(u.get("class_name"), default=DEFAULT_CLASS_NAME)
-                if t_cls and u_cls and t_cls != u_cls:
+                t_cls = normalize_class_name(t_row.get("class_name"), default="")
+                if not t_cls or t_cls != u_cls:
                     raise HTTPException(status_code=403, detail="Нет доступа к материалам другого класса")
 
     resolved = _resolve_material_payload(material_id)
@@ -1800,8 +1859,10 @@ async def send_material_to_chat(material_id: int, req: SendToChatRequest, reques
         t_id = int(mat.get("task_id") or 0)
         if t_id > 0:
             t_row = await asyncio.to_thread(get_task_by_id, t_id)
-            if t_row and normalize_class_name(t_row.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
-                raise HTTPException(status_code=403, detail="Нет доступа к материалам другого класса")
+            if t_row:
+                t_cls = normalize_class_name(t_row.get("class_name"), default="")
+                if not t_cls or t_cls != eff_class:
+                    raise HTTPException(status_code=403, detail="Нет доступа к материалам другого класса")
 
     bot_token = (os.getenv("BOT_TOKEN") or "").strip()
     if not bot_token:
@@ -1867,7 +1928,8 @@ def mark_done(data: TaskDone, request: Request):
         t = get_task_by_id(data.task_id)
         if not t:
             raise HTTPException(status_code=404, detail="Задание не найдено")
-        if normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+        t_cls = normalize_class_name(t.get("class_name"), default="")
+        if not t_cls or t_cls != eff_class:
             raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
     mark_task_done(data.task_id, uid)
     return {'status': 'ok'}
@@ -1881,7 +1943,8 @@ def unmark_done(data: TaskDone, request: Request):
         t = get_task_by_id(data.task_id)
         if not t:
             raise HTTPException(status_code=404, detail="Задание не найдено")
-        if normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+        t_cls = normalize_class_name(t.get("class_name"), default="")
+        if not t_cls or t_cls != eff_class:
             raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
     unmark_task_done(data.task_id, uid)
     return {'status': 'ok'}
@@ -1899,6 +1962,8 @@ class TaskCreate(BaseModel):
 def create_task(data: TaskCreate, request: Request):
     _enforce_ip_rate_limit("write", request, limit=40, window_sec=300.0)
     uid, u_row, eff_class, _ = _resolve_verified_actor_and_class(request, data.user_id, requested_class=data.class_name)
+    if not eff_class:
+        raise HTTPException(status_code=400, detail="Не указан класс (class_name) для задания")
     subject = data.subject.strip()
     description = data.description.strip()
     if not subject or not description:
@@ -1935,8 +2000,10 @@ def edit_task(task_id: int, data: TaskUpdate, request: Request):
     if not subject or not description:
         raise HTTPException(status_code=400, detail="Предмет и описание не могут быть пустыми")
     t = get_task_by_id(task_id)
-    if t and not is_adm and normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
-        raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
+    if t and not is_adm:
+        t_cls = normalize_class_name(t.get("class_name"), default="")
+        if not t_cls or t_cls != eff_class:
+            raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
     success, msg = update_task(task_id, subject, description, data.due_date, uid, data.editor_name)
     if not success:
         raise HTTPException(status_code=403, detail=msg)
@@ -1954,8 +2021,10 @@ def remove_task(task_id: int, request: Request, user_id: Optional[int] = None, d
     effective_user_id = user_id if (user_id is not None and user_id > 0) else (data.user_id if data else None)
     uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, effective_user_id)
     t = get_task_by_id(task_id)
-    if t and not is_adm and normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
-        raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
+    if t and not is_adm:
+        t_cls = normalize_class_name(t.get("class_name"), default="")
+        if not t_cls or t_cls != eff_class:
+            raise HTTPException(status_code=403, detail="Нет доступа к заданиям другого класса")
     success, msg = delete_task(task_id, uid)
     if not success:
         raise HTTPException(status_code=403, detail=msg)
@@ -1984,8 +2053,10 @@ async def remove_material(material_id: int, request: Request, user_id: Optional[
         mat = get_material_by_id(material_id)
         if mat and mat.get("task_id"):
             t = get_task_by_id(int(mat["task_id"]))
-            if t and normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
-                raise HTTPException(status_code=403, detail="Нет доступа к материалам другого класса")
+            if t:
+                t_cls = normalize_class_name(t.get("class_name"), default="")
+                if not t_cls or t_cls != eff_class:
+                    raise HTTPException(status_code=403, detail="Нет доступа к материалам другого класса")
     if not delete_material(material_id, user_id=uid):
         raise HTTPException(status_code=403, detail="Недостаточно прав для удаления материала")
 
@@ -2165,7 +2236,8 @@ def api_get_task_comments(task_id: int, request: Request, user_id: int = 0):
         t = get_task_by_id(task_id)
         if not t:
             raise HTTPException(status_code=404, detail="Задание не найдено")
-        if normalize_class_name(t.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
+        t_cls = normalize_class_name(t.get("class_name"), default="")
+        if not t_cls or t_cls != eff_class:
             raise HTTPException(status_code=403, detail="Нет доступа к обсуждению другого класса")
     comments = get_task_comments(task_id)
     return {"status": "ok", "comments": comments}
@@ -2185,8 +2257,10 @@ async def api_add_task_comment(task_id: int, data: CommentCreate, request: Reque
     task = await asyncio.to_thread(get_task_by_id, task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Задание не найдено")
-    if not is_adm and normalize_class_name(task.get("class_name"), default=DEFAULT_CLASS_NAME) != eff_class:
-        raise HTTPException(status_code=403, detail="Нет доступа к обсуждению другого класса")
+    if not is_adm:
+        t_cls = normalize_class_name(task.get("class_name"), default="")
+        if not t_cls or t_cls != eff_class:
+            raise HTTPException(status_code=403, detail="Нет доступа к обсуждению другого класса")
 
     created = await asyncio.to_thread(
         add_task_comment,
@@ -2203,6 +2277,92 @@ async def api_add_task_comment(task_id: int, data: CommentCreate, request: Reque
         _set_user_task_read(uid, task_id, len(all_c))
         await asyncio.to_thread(_persist_read_state_sync)
     return {"status": "ok", "comment": created}
+
+
+async def _process_and_prepare_photo_upload(
+    task_id: int,
+    upload_file: UploadFile,
+) -> Optional[Tuple[str, str, bytes, str, str]]:
+    """Validates, compresses (max 1280px, JPEG 78%), and stores a photo file for a task or comment."""
+    raw_base = os.path.basename((upload_file.filename or "photo.jpg").replace("\\", "/").replace("\r", " ").replace("\n", " ").strip())
+    raw_name = (raw_base or "photo.jpg")[:120]
+    raw_contents = await upload_file.read(MAX_PHOTO_BYTES + 1)
+    if not raw_contents:
+        return None
+    if len(raw_contents) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail=f"Фото «{raw_name}» превышает лимит 15 МБ")
+    if not _is_valid_image_upload(raw_contents):
+        raise HTTPException(status_code=400, detail=f"Файл «{raw_name}» не является допустимым изображением")
+
+    contents, mime = optimize_image_bytes(raw_contents, max_dim=1280, quality=78)
+    ext = _MIME_TO_EXT.get(mime.lower(), ".jpg")
+    unique_name = f"{task_id}_{uuid.uuid4().hex[:8]}{ext}"
+    file_path = f"uploads/{unique_name}"
+    os.makedirs(_uploads_dir, exist_ok=True)
+    disk_file_path = os.path.join(_uploads_dir, unique_name)
+    try:
+        with open(disk_file_path, "wb") as f:
+            f.write(contents)
+    except Exception as disk_err:
+        logger.warning(f"Disk write warning: {disk_err}")
+
+    b64_str = base64.b64encode(contents).decode("utf-8")
+    data_url = f"data:{mime};base64,{b64_str}"
+    storage_ref = data_url if is_using_supabase() else file_path
+    return storage_ref, file_path, contents, mime, raw_name
+
+
+@app.post("/api/tasks/{task_id}/comments/photo")
+async def api_add_task_comment_photo(
+    task_id: int,
+    request: Request,
+    user_id: int = Form(0),
+    photo: UploadFile = File(...),
+    caption: Optional[str] = Form(""),
+    author_name: Optional[str] = Form(None),
+    author_nick: Optional[str] = Form(None),
+):
+    _enforce_ip_rate_limit("upload", request, limit=25, window_sec=300.0)
+    if task_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid task_id")
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, user_id)
+
+    task = await asyncio.to_thread(get_task_by_id, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Задание не найдено")
+    if not is_adm:
+        t_cls = normalize_class_name(task.get("class_name"), default="")
+        if not t_cls or t_cls != eff_class:
+            raise HTTPException(status_code=403, detail="Нет доступа к обсуждению другого класса")
+
+    prepared = await _process_and_prepare_photo_upload(task_id, photo)
+    if not prepared:
+        raise HTTPException(status_code=400, detail="Пустой файл изображения")
+    storage_ref, _, contents, mime, raw_name = prepared
+
+    created_ids = await asyncio.to_thread(add_materials_batch, task_id, [{"file_id": storage_ref, "caption": f"[COMMENT_MEDIA]{raw_name}"}], uid)
+    if not created_ids or not isinstance(created_ids, list):
+        raise HTTPException(status_code=500, detail="Failed to save comment photo")
+    mat_id = int(created_ids[0])
+    _save_material_cache(mat_id, contents, mime, raw_name, is_doc_file=False)
+
+    clean_caption = re.sub(r"\s+", " ", (caption or "").strip())[:500]
+    cmt_text = f"[PHOTO:{mat_id}] {clean_caption}".strip()
+    created = await asyncio.to_thread(
+        add_task_comment,
+        task_id=task_id,
+        user_id=uid,
+        text=cmt_text,
+        author_name=author_name,
+        author_nick=author_nick,
+    )
+    if not created:
+        raise HTTPException(status_code=500, detail="Failed to save photo comment")
+    if uid > 0 and uid != 12345:
+        all_c = await asyncio.to_thread(get_task_comments, task_id)
+        _set_user_task_read(uid, task_id, len(all_c))
+        await asyncio.to_thread(_persist_read_state_sync)
+    return {"status": "ok", "comment": created, "material_id": mat_id}
 
 @app.delete("/api/comments/{comment_id}")
 @app.post("/api/comments/{comment_id}/delete")
@@ -2285,7 +2445,9 @@ async def _notify_access_request_reviewers(req_row: Dict[str, Any]) -> int:
     """Отправляет заявку старостам (role='moderator') нужного класса или главным админам из ADMIN_IDS."""
     req_id = int(req_row.get("id") or 0)
     uid = int(req_row.get("telegram_id") or 0)
-    req_cls = normalize_class_name(req_row.get("requested_class"), default=DEFAULT_CLASS_NAME)
+    req_cls = normalize_class_name(req_row.get("requested_class"), default="")
+    if not req_cls:
+        return 0
     f_name = html.escape(str(req_row.get("full_name") or f"Ученик #{uid}"))
     raw_nick = str(req_row.get("telegram_nick") or "").strip().lstrip("@")
     nick_str = f" (@{html.escape(raw_nick)})" if raw_nick else ""
@@ -2335,6 +2497,7 @@ def sync_user(data: UserSync, request: Request, response: Response):
             "pending_request": None,
             "available_classes": avail_classes,
             "media_token": "",
+            "bot_username": _get_public_bot_username(),
         }
 
     # Скользящее продление запомненного устройства (180 дней) при активном входе по Web/PWA сессии
@@ -2351,6 +2514,7 @@ def sync_user(data: UserSync, request: Request, response: Response):
     if clean_name == "Ученик":
         clean_name = None
 
+    signed_profile_seen = False
     if verified_tg:
         init_map = _verify_tg_signed_payload(request.headers.get("x-telegram-init-data"), max_age_sec=86400) or {}
         tg_user_obj = {}
@@ -2358,10 +2522,10 @@ def sync_user(data: UserSync, request: Request, response: Response):
             tg_user_obj = json.loads(init_map.get("user") or "{}")
         except Exception:
             tg_user_obj = {}
-        if isinstance(tg_user_obj, dict):
+        if isinstance(tg_user_obj, dict) and tg_user_obj:
+            signed_profile_seen = True
             signed_uname = str(tg_user_obj.get("username") or "").strip().lstrip("@")
-            if signed_uname:
-                clean_nick = f"@{signed_uname}"[:64]
+            clean_nick = f"@{signed_uname}"[:64] if signed_uname else None
             signed_fn = f"{tg_user_obj.get('first_name') or ''} {tg_user_obj.get('last_name') or ''}".strip()[:120]
             if signed_fn:
                 clean_name = signed_fn
@@ -2385,17 +2549,20 @@ def sync_user(data: UserSync, request: Request, response: Response):
         if existing_name:
             clean_name = existing_name
 
+    profile_nick_for_role = clean_nick if signed_profile_seen else (clean_nick or existing_nick)
     effective_role = resolve_effective_role(
         user_id=uid,
-        telegram_nick=clean_nick or existing_nick,
+        telegram_nick=profile_nick_for_role,
         existing_role=existing_role,
     )
 
-    is_adm = is_admin_identity(user_id=uid, telegram_nick=clean_nick or existing_nick, role=effective_role)
+    is_adm = is_admin_identity(user_id=uid, telegram_nick=profile_nick_for_role, role=effective_role)
+    nick_changed = (existing_nick != clean_nick) if signed_profile_seen else bool(clean_nick and existing_nick != clean_nick)
+    name_changed = bool(clean_name and existing_name != clean_name)
     needs_upsert = (
         not existing
-        or (clean_nick and existing_nick != clean_nick)
-        or (clean_name and existing_name != clean_name)
+        or nick_changed
+        or name_changed
         or existing_role != effective_role
     )
     if needs_upsert:
@@ -2405,20 +2572,36 @@ def sync_user(data: UserSync, request: Request, response: Response):
             full_name=clean_name,
             role=effective_role,
             is_verified=True if is_adm else None,
+            allow_clear_nick=signed_profile_seen,
         )
         existing = get_user(uid) or existing
+        if (clean_name or signed_profile_seen or clean_nick) and uid > 0:
+            with _ANALYTICS_LOCK:
+                a_usr = _ANALYTICS_STATE["users"].get(uid)
+                if isinstance(a_usr, dict):
+                    if clean_name:
+                        a_usr["name"] = clean_name
+                    if signed_profile_seen:
+                        a_usr["nick"] = clean_nick or ""
+                    elif clean_nick:
+                        a_usr["nick"] = clean_nick
+                    _ANALYTICS_STATE["dirty"] = True
 
-    is_verified = bool(is_adm or (isinstance(existing, dict) and existing.get("is_verified")))
     eff_class = (
-        normalize_class_name(existing.get("class_name"), default=DEFAULT_CLASS_NAME)
+        normalize_class_name(existing.get("class_name"), default="")
         if isinstance(existing, dict) and existing.get("class_name")
-        else DEFAULT_CLASS_NAME
-    )
+        else ""
+    ) or None
+    is_verified = bool(is_adm or (isinstance(existing, dict) and existing.get("is_verified") and eff_class))
     has_phone = bool(isinstance(existing, dict) and existing.get("has_phone"))
     pending_req = None if is_verified else get_pending_access_request(uid)
     media_tok = _create_media_token(uid) if is_verified else ""
     resolved_name = (existing.get("full_name") if isinstance(existing, dict) else None) or clean_name
-    resolved_nick = (existing.get("telegram_nick") if isinstance(existing, dict) else None) or clean_nick
+    resolved_nick = (
+        existing.get("telegram_nick")
+        if isinstance(existing, dict) and ("telegram_nick" in existing)
+        else clean_nick
+    )
 
     return {
         "status": "ok",
@@ -2440,6 +2623,7 @@ def sync_user(data: UserSync, request: Request, response: Response):
         "available_classes": avail_classes,
         "media_token": media_tok,
         "phone_verification_enabled": is_phone_hash_configured(),
+        "bot_username": _get_public_bot_username(),
     }
 
 
@@ -2494,13 +2678,14 @@ def api_verify_webapp_contact(req: WebAppContactVerifyRequest, request: Request)
     )
     status = res.get("status")
     if status in ("verified", "bound"):
+        res_cls = normalize_class_name(res.get("class_name"), default="") or None
         return {
             "status": "ok",
             "result": status,
-            "is_verified": True,
-            "class_name": res.get("class_name") or DEFAULT_CLASS_NAME,
+            "is_verified": bool(res_cls),
+            "class_name": res_cls,
             "has_phone": True,
-            "media_token": _create_media_token(uid),
+            "media_token": _create_media_token(uid) if res_cls else "",
         }
     if status == "already_claimed":
         raise HTTPException(status_code=409, detail=res.get("detail") or "Этот номер уже привязан к другому аккаунту")
@@ -2511,18 +2696,19 @@ def api_verify_webapp_contact(req: WebAppContactVerifyRequest, request: Request)
 
 @app.post("/api/auth/request-access")
 async def api_request_class_access(req: AccessRequestPayload, request: Request):
-    """Сохраняет заявку в access_requests (если номера нет в базе) и уведомляет старосту класса или админа."""
+    """Сохраняет заявку в join_requests (если номера нет в базе) и уведомляет старосту класса или админа."""
     _enforce_ip_rate_limit("access_request", request, limit=30, window_sec=300.0)
     uid, auth_src = _resolve_authenticated_uid(request, require_positive=True)
     if uid <= 0 or uid == 12345:
         raise HTTPException(status_code=401, detail="Авторизуйтесь через Telegram")
 
     existing = get_user(uid)
-    if isinstance(existing, dict) and existing.get("is_verified"):
+    existing_cls = normalize_class_name(existing.get("class_name"), default="") if isinstance(existing, dict) else ""
+    if isinstance(existing, dict) and existing.get("is_verified") and existing_cls:
         return {
             "status": "already_verified",
             "is_verified": True,
-            "class_name": existing.get("class_name") or DEFAULT_CLASS_NAME,
+            "class_name": existing_cls,
         }
 
     cls_norm = normalize_class_name(req.requested_class)
@@ -2599,35 +2785,10 @@ async def upload_photos(
         items_contents = []
 
         for p in all_incoming:
-            raw_base = os.path.basename((p.filename or "photo.jpg").replace("\\", "/").replace("\r", " ").replace("\n", " ").strip())
-            raw_name = (raw_base or "photo.jpg")[:120]
-            raw_contents = await p.read(MAX_PHOTO_BYTES + 1)
-            if not raw_contents:
+            prepared = await _process_and_prepare_photo_upload(task_id, p)
+            if not prepared:
                 continue
-            if len(raw_contents) > MAX_PHOTO_BYTES:
-                raise HTTPException(status_code=413, detail=f"Фото «{raw_name}» превышает лимит 15 МБ")
-            if not _is_valid_image_upload(raw_contents):
-                raise HTTPException(status_code=400, detail=f"Файл «{raw_name}» не является допустимым изображением")
-
-            # Оптимизация и сжатие фото
-            contents, mime = optimize_image_bytes(raw_contents, max_dim=1600, quality=80)
-            ext = _MIME_TO_EXT.get(mime.lower(), ".jpg")
-            unique_name = f"{task_id}_{uuid.uuid4().hex[:8]}{ext}"
-            file_path = f"uploads/{unique_name}"
-            disk_file_path = os.path.join(_uploads_dir, unique_name)
-
-            # 1. Сохраняем на локальный диск
-            try:
-                with open(disk_file_path, "wb") as f:
-                    f.write(contents)
-            except Exception as disk_err:
-                logger.warning(f"Disk write warning: {disk_err}")
-
-            b64_str = base64.b64encode(contents).decode("utf-8")
-            data_url = f"data:{mime};base64,{b64_str}"
-
-            storage_ref = data_url if is_using_supabase() else file_path
-
+            storage_ref, file_path, contents, mime, raw_name = prepared
             batch_items.append({"file_id": storage_ref, "caption": raw_name})
             uploaded_results.append({"url": file_path, "name": raw_name})
             items_contents.append((contents, mime, raw_name))
@@ -2796,9 +2957,406 @@ def api_get_leaderboard(request: Request, user_id: int = 0, class_name: Optional
     return {
         "status": "ok",
         "class_name": eff_class,
-        "leaderboard": get_leaderboard(eff_class, force_refresh=refresh),
+        "leaderboard": get_leaderboard(eff_class, force_refresh=refresh) if eff_class else [],
         "cache_interval_hours": 4
     }
+
+
+class ClassSchedulePayload(BaseModel):
+    user_id: int = 0
+    class_name: Optional[str] = Field(default=None, max_length=48)
+    days: Dict[str, Any] = Field(default_factory=dict)
+    photo_url: Optional[str] = Field(default=None, max_length=512)
+    clear_photo: bool = False
+
+
+def _serialize_schedule_for_client(sched: Optional[Dict[str, Any]], cls_name: str) -> Optional[Dict[str, Any]]:
+    if not isinstance(sched, dict):
+        return None
+    out = dict(sched)
+    raw_photo = str(out.get("photo_url") or "").strip()
+    if raw_photo.startswith("data:image/"):
+        ver = hashlib.md5(raw_photo[:256].encode("utf-8", errors="ignore")).hexdigest()[:10]
+        out["photo_url"] = f"/api/schedule/photo?class_name={quote(cls_name)}&v={ver}"
+    return out
+
+
+@app.get("/api/schedule")
+def api_get_class_schedule(request: Request, user_id: int = 0, class_name: Optional[str] = None):
+    _, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, user_id, requested_class=class_name)
+    if not is_adm and class_name:
+        req_cls = normalize_class_name(class_name, default="")
+        if not req_cls or req_cls != eff_class:
+            raise HTTPException(status_code=403, detail="Нет доступа к расписанию другого класса")
+    if not eff_class:
+        return {"status": "ok", "class_name": None, "schedule": None}
+    sched = get_class_schedule(eff_class)
+    return {"status": "ok", "class_name": eff_class, "schedule": _serialize_schedule_for_client(sched, eff_class)}
+
+
+@app.get("/api/schedule/photo")
+def api_get_class_schedule_photo(
+    request: Request,
+    class_name: Optional[str] = None,
+    mt: Optional[str] = None,
+):
+    uid = 0
+    mt_uid = _verify_media_token(mt) if mt else None
+    if mt_uid:
+        uid = mt_uid
+    else:
+        uid, _ = _resolve_authenticated_uid(request, require_positive=True)
+    u = get_user(uid)
+    is_adm = is_admin_identity(
+        user_id=uid,
+        telegram_nick=u.get("telegram_nick") if isinstance(u, dict) else None,
+        role=u.get("role") if isinstance(u, dict) else None,
+    )
+    if is_adm:
+        eff_class = normalize_class_name(class_name, default="") or normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default="")
+    else:
+        u_cls = normalize_class_name(u.get("class_name") if isinstance(u, dict) else None, default="")
+        if not isinstance(u, dict) or not bool(u.get("is_verified")) or not u_cls:
+            raise HTTPException(status_code=403, detail="verification_required")
+        if class_name:
+            req_cls = normalize_class_name(class_name, default="")
+            if not req_cls or req_cls != u_cls:
+                raise HTTPException(status_code=403, detail="Нет доступа к расписанию другого класса")
+        eff_class = u_cls
+    if not eff_class:
+        raise HTTPException(status_code=404, detail="Schedule photo not found")
+    sched = get_class_schedule(eff_class)
+    raw_photo = str((sched or {}).get("photo_url") or "").strip()
+    if not raw_photo:
+        raise HTTPException(status_code=404, detail="Schedule photo not found")
+    if raw_photo.startswith("data:image/"):
+        m = re.match(r"^data:(image/[a-zA-Z0-9+.-]+);base64,(.+)$", raw_photo, flags=re.DOTALL)
+        if not m:
+            raise HTTPException(status_code=404, detail="Invalid schedule photo")
+        mime_type = m.group(1).lower()
+        try:
+            content = base64.b64decode(m.group(2))
+        except Exception:
+            raise HTTPException(status_code=404, detail="Invalid schedule photo")
+        etag = f'"{hashlib.md5(content).hexdigest()}"'
+        if _etag_matches(request, etag):
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "private, max-age=86400"})
+        return Response(
+            content=content,
+            media_type=mime_type,
+            headers={
+                "ETag": etag,
+                "Cache-Control": "private, max-age=86400",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+    if raw_photo.startswith("/static/"):
+        return RedirectResponse(url=raw_photo, status_code=302)
+    safe_ext = _validate_safe_external_url(raw_photo, auto_https=False, raise_on_error=False)
+    if safe_ext:
+        return RedirectResponse(url=safe_ext, status_code=302)
+    raise HTTPException(status_code=404, detail="Schedule photo not found")
+
+
+@app.post("/api/schedule/photo")
+async def api_upload_class_schedule_photo(
+    request: Request,
+    user_id: int = Form(0),
+    class_name: Optional[str] = Form(None),
+    photo: UploadFile = File(...),
+):
+    _enforce_ip_rate_limit("upload", request, limit=25, window_sec=300.0)
+    uid, u_row, eff_class, is_adm = _resolve_verified_actor_and_class(
+        request,
+        user_id,
+        requested_class=class_name,
+    )
+    if not is_adm and class_name:
+        req_cls = normalize_class_name(class_name, default="")
+        if not req_cls or req_cls != eff_class:
+            raise HTTPException(status_code=403, detail="Нельзя изменять расписание другого класса")
+    if not eff_class:
+        raise HTTPException(status_code=400, detail="Укажите class_name")
+    if not is_adm and not is_staff_for_class(u_row, eff_class):
+        raise HTTPException(status_code=403, detail="Загружать бланк расписания может только староста класса или администратор")
+
+    raw_bytes = await photo.read(MAX_PHOTO_BYTES + 1)
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Пустой файл")
+    if len(raw_bytes) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="Файл превышает лимит 15 МБ")
+    if not _is_valid_image_upload(raw_bytes):
+        raise HTTPException(status_code=400, detail="Файл не является допустимым изображением")
+
+    opt_bytes, mime = optimize_image_bytes(raw_bytes, max_dim=1280, quality=78)
+    data_url = f"data:{mime};base64,{base64.b64encode(opt_bytes).decode('utf-8')}"
+    existing = await asyncio.to_thread(get_class_schedule, eff_class)
+    keep_days = existing.get("days") if isinstance(existing, dict) and isinstance(existing.get("days"), dict) else {}
+    saved = await asyncio.to_thread(upsert_class_schedule, eff_class, keep_days, photo_url=data_url, updated_by=uid)
+    if not saved:
+        raise HTTPException(status_code=500, detail="Не удалось сохранить бланк расписания")
+    serialized = _serialize_schedule_for_client(saved, eff_class)
+    return {
+        "status": "ok",
+        "class_name": eff_class,
+        "photo_url": (serialized or {}).get("photo_url"),
+        "schedule": serialized,
+    }
+
+
+@app.put("/api/schedule")
+@app.post("/api/schedule")
+def api_upsert_class_schedule(payload: ClassSchedulePayload, request: Request):
+    _enforce_ip_rate_limit("write", request, limit=30, window_sec=300.0)
+    uid, u_row, eff_class, is_adm = _resolve_verified_actor_and_class(
+        request,
+        payload.user_id,
+        requested_class=payload.class_name,
+    )
+    if not is_adm and payload.class_name:
+        req_cls = normalize_class_name(payload.class_name, default="")
+        if not req_cls or req_cls != eff_class:
+            raise HTTPException(status_code=403, detail="Нельзя изменять расписание другого класса")
+    if not eff_class:
+        raise HTTPException(status_code=400, detail="Укажите class_name")
+    if not is_adm and not is_staff_for_class(u_row, eff_class):
+        raise HTTPException(status_code=403, detail="Изменять расписание может только староста класса или администратор")
+    try:
+        serialized = json.dumps(payload.days or {}, ensure_ascii=False)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Некорректный формат расписания")
+    if len(serialized) > 65536:
+        raise HTTPException(status_code=400, detail="Слишком большой объём расписания")
+
+    existing = get_class_schedule(eff_class)
+    existing_photo = existing.get("photo_url") if isinstance(existing, dict) else None
+    clean_photo: Optional[str] = None
+    if payload.clear_photo:
+        clean_photo = None
+    elif payload.photo_url and str(payload.photo_url).strip():
+        raw_p = str(payload.photo_url).strip()
+        if raw_p.startswith("/api/schedule/photo") and existing_photo:
+            clean_photo = str(existing_photo)
+        elif raw_p.startswith("/"):
+            clean_photo = raw_p[:512]
+        else:
+            clean_photo = _validate_safe_external_url(raw_p, auto_https=True, raise_on_error=True)[:512]
+    elif existing_photo and payload.photo_url is None:
+        clean_photo = str(existing_photo)
+
+    saved = upsert_class_schedule(eff_class, payload.days or {}, photo_url=clean_photo, updated_by=uid)
+    if not saved:
+        raise HTTPException(status_code=500, detail="Не удалось сохранить расписание")
+    return {"status": "ok", "class_name": eff_class, "schedule": _serialize_schedule_for_client(saved, eff_class)}
+
+
+@app.delete("/api/schedule")
+def api_delete_class_schedule(request: Request, user_id: int = 0, class_name: Optional[str] = None):
+    _enforce_ip_rate_limit("write", request, limit=20, window_sec=300.0)
+    _, u_row, eff_class, is_adm = _resolve_verified_actor_and_class(
+        request,
+        user_id,
+        requested_class=class_name,
+    )
+    if not is_adm and class_name:
+        req_cls = normalize_class_name(class_name, default="")
+        if not req_cls or req_cls != eff_class:
+            raise HTTPException(status_code=403, detail="Нельзя удалять расписание другого класса")
+    if not eff_class:
+        raise HTTPException(status_code=400, detail="Укажите class_name")
+    if not is_adm and not is_staff_for_class(u_row, eff_class):
+        raise HTTPException(status_code=403, detail="Удалять расписание может только староста класса или администратор")
+    deleted = delete_class_schedule(eff_class)
+    return {"status": "ok", "class_name": eff_class, "deleted": bool(deleted)}
+
+
+class ResolveJoinRequestPayload(BaseModel):
+    user_id: int = 0
+    approve: bool = True
+
+
+@app.get("/api/moderation/requests")
+def api_list_moderation_requests(request: Request, user_id: int = 0, class_name: Optional[str] = None):
+    _, u_row, eff_class, is_adm = _resolve_verified_actor_and_class(request, user_id, requested_class=class_name)
+    if not is_adm:
+        if not eff_class or not is_staff_for_class(u_row, eff_class):
+            raise HTTPException(status_code=403, detail="Просматривать заявки может только староста класса или администратор")
+        target_cls = eff_class
+    else:
+        target_cls = normalize_class_name(class_name, default="") if class_name else None
+    rows = list_access_requests(class_name=target_cls, status="pending", limit=100)
+    return {"status": "ok", "class_name": target_cls, "requests": rows}
+
+
+@app.post("/api/moderation/requests/{request_id}/resolve")
+async def api_resolve_moderation_request(request_id: int, payload: ResolveJoinRequestPayload, request: Request):
+    _enforce_ip_rate_limit("write", request, limit=40, window_sec=300.0)
+    uid, u_row, eff_class, is_adm = _resolve_verified_actor_and_class(request, payload.user_id)
+    if request_id <= 0:
+        raise HTTPException(status_code=400, detail="Invalid request_id")
+    req_row = await asyncio.to_thread(get_access_request_by_id, request_id)
+    if not req_row:
+        raise HTTPException(status_code=404, detail="Заявка не найдена")
+    req_cls = normalize_class_name(req_row.get("requested_class"), default="")
+    if not is_adm and (not req_cls or not is_staff_for_class(u_row, req_cls)):
+        raise HTTPException(status_code=403, detail="Нет прав на рассмотрение заявок этого класса")
+    if req_row.get("status") != "pending":
+        return {"status": "ok", "already_resolved": True, "request": req_row}
+
+    resolved = await asyncio.to_thread(resolve_access_request, request_id, bool(payload.approve), uid)
+    if not resolved:
+        raise HTTPException(status_code=400, detail="Не удалось обработать заявку")
+
+    applicant_uid = int(resolved.get("telegram_id") or 0)
+    if applicant_uid > 0:
+        if payload.approve:
+            dm_text = (
+                f"🎉 <b>Ваша заявка одобрена!</b>\n\n"
+                f"🏫 Класс: <b>{html.escape(req_cls)}</b>\n"
+                f"Откройте портал заново — задания и расписание вашего класса уже доступны."
+            )
+        else:
+            dm_text = (
+                f"❌ <b>Заявка в класс {html.escape(req_cls)} отклонена.</b>\n\n"
+                f"Если это ошибка, напишите /start и выберите класс заново или подтвердите номер телефона."
+            )
+        asyncio.create_task(_send_telegram_message_with_markup(applicant_uid, dm_text))
+
+    return {"status": "ok", "request": resolved}
+
+
+class AdminUserRolePayload(BaseModel):
+    user_id: int = 0
+    target_user_id: int
+    role: str = Field(..., max_length=24)
+    class_name: Optional[str] = Field(default=None, max_length=48)
+    is_verified: Optional[bool] = None
+    admin_secret: Optional[str] = None
+
+
+@app.get("/api/admin/management")
+def api_get_admin_management(request: Request, user_id: int = 0, admin_secret: Optional[str] = None):
+    _assert_admin_request(request, user_id=user_id, admin_secret=admin_secret)
+    all_users = get_all_users(class_name=None, verified_only=False) or []
+    pending_reqs = list_access_requests(class_name=None, status="pending", limit=200)
+    sched_classes = set(get_scheduled_classes() or [])
+    avail = list(get_available_classes() or [])
+
+    cls_stats: Dict[str, Dict[str, Any]] = {}
+    for c in avail:
+        cls_stats[c] = {
+            "class_name": c,
+            "students_count": 0,
+            "moderators_count": 0,
+            "pending_requests_count": 0,
+            "has_schedule": c in sched_classes or c == "10-А",
+        }
+
+    formatted_users: List[Dict[str, Any]] = []
+    for u in all_users:
+        if not u or not u.get("id"):
+            continue
+        t_uid = int(u["id"])
+        u_cls = normalize_class_name(u.get("class_name"), default="") or None
+        u_role = resolve_effective_role(
+            user_id=t_uid,
+            telegram_nick=u.get("telegram_nick"),
+            existing_role=u.get("role"),
+        )
+        u_ver = bool(u.get("is_verified"))
+        if u_cls:
+            st = cls_stats.setdefault(u_cls, {
+                "class_name": u_cls,
+                "students_count": 0,
+                "moderators_count": 0,
+                "pending_requests_count": 0,
+                "has_schedule": u_cls in sched_classes or u_cls == "10-А",
+            })
+            if u_ver:
+                st["students_count"] += 1
+                if u_role == "moderator":
+                    st["moderators_count"] += 1
+        formatted_users.append({
+            "id": t_uid,
+            "full_name": u.get("full_name") or f"Ученик #{t_uid}",
+            "telegram_nick": u.get("telegram_nick") or "",
+            "role": u_role,
+            "class_name": u_cls,
+            "is_verified": u_ver,
+            "has_phone": bool(u.get("has_phone")),
+        })
+
+    for rq in pending_reqs:
+        rc = normalize_class_name(rq.get("requested_class"), default="")
+        if rc:
+            st = cls_stats.setdefault(rc, {
+                "class_name": rc,
+                "students_count": 0,
+                "moderators_count": 0,
+                "pending_requests_count": 0,
+                "has_schedule": rc in sched_classes or rc == "10-А",
+            })
+            st["pending_requests_count"] += 1
+
+    role_rank = {"admin": 0, "moderator": 1, "student": 2}
+    formatted_users.sort(key=lambda x: (role_rank.get(x["role"], 3), not x["is_verified"], str(x["full_name"])))
+    classes_list = list(cls_stats.values())
+    return {
+        "status": "ok",
+        "classes": classes_list,
+        "available_classes": sorted(cls_stats.keys()),
+        "users": formatted_users,
+        "pending_requests": pending_reqs,
+    }
+
+
+@app.post("/api/admin/users/role")
+def api_admin_update_user_role(payload: AdminUserRolePayload, request: Request):
+    _assert_admin_request(request, user_id=payload.user_id, admin_secret=payload.admin_secret)
+    target_uid = int(payload.target_user_id or 0)
+    if target_uid <= 0 or target_uid == 12345:
+        raise HTTPException(status_code=400, detail="Некорректный user_id")
+
+    req_role = str(payload.role or "").strip().lower()
+    if req_role not in ("student", "moderator"):
+        raise HTTPException(status_code=400, detail="Допустимые роли: student или moderator")
+
+    target_user = get_user(target_uid)
+    if is_admin_identity(
+        user_id=target_uid,
+        telegram_nick=target_user.get("telegram_nick") if isinstance(target_user, dict) else None,
+        role=target_user.get("role") if isinstance(target_user, dict) else None,
+    ):
+        raise HTTPException(status_code=403, detail="Нельзя менять системную роль администратора")
+
+    eff_cls: Optional[str] = None
+    if payload.class_name is not None:
+        raw_c = str(payload.class_name).strip()
+        if raw_c:
+            eff_cls = normalize_class_name(raw_c, default="")
+            if not eff_cls:
+                raise HTTPException(status_code=400, detail="Некорректное название класса")
+        else:
+            eff_cls = ""
+    elif isinstance(target_user, dict):
+        eff_cls = normalize_class_name(target_user.get("class_name"), default="") or None
+
+    eff_ver = payload.is_verified
+    if eff_cls == "":
+        eff_ver = False
+    elif eff_ver is None and eff_cls:
+        eff_ver = True
+
+    ok = set_user_role_and_class(
+        target_uid,
+        role=req_role,
+        class_name=eff_cls if payload.class_name is not None else None,
+        is_verified=eff_ver,
+    )
+    if not ok:
+        raise HTTPException(status_code=500, detail="Не удалось обновить пользователя")
+    updated = get_user(target_uid)
+    return {"status": "ok", "user": updated}
 
 @app.post("/api/tasks/cleanup")
 @app.get("/api/tasks/cleanup")
@@ -2978,9 +3536,11 @@ _WRITE_UI_KEYS = {
 _WRITE_BOT_KEYS = {"/add", "/done", "/delete", "/delete_all", "cb_done"}
 
 
-def _collect_analytics_dataset() -> Dict[str, Any]:
-    """Собирает единый структурированный снимок статистики по одноклассникам (без админов и тестов)."""
+def _collect_analytics_dataset(class_name: Optional[str] = None) -> Dict[str, Any]:
+    """Собирает единый структурированный снимок статистики по ученикам (без админов и тестов)."""
     now = time.time()
+    cls_filter = normalize_class_name(class_name, default="") or None
+    all_db_users_by_id: Dict[int, Dict[str, Any]] = {}
     db_users_by_id: Dict[int, Dict[str, Any]] = {}
     excluded_uids: set = set()
     try:
@@ -2991,7 +3551,10 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
             if is_excluded_analytics_identity(uid, u.get("telegram_nick"), u.get("role")):
                 excluded_uids.add(uid)
                 continue
-            db_users_by_id[uid] = u
+            all_db_users_by_id[uid] = u
+            u_cls = normalize_class_name(u.get("class_name"), default="") or None
+            if not cls_filter or u_cls == cls_filter:
+                db_users_by_id[uid] = u
     except Exception:
         pass
 
@@ -3005,7 +3568,9 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
     sb_hist_by_uid = {
         int(u["user_id"]): u
         for u in (sb_hist_raw.get("users_summary") or [])
-        if u.get("user_id") and int(u["user_id"]) not in excluded_uids
+        if u.get("user_id")
+        and int(u["user_id"]) not in excluded_uids
+        and (not cls_filter or int(u["user_id"]) in db_users_by_id)
     }
 
     # Фильтруем админские/тестовые аккаунты, нормализуем поверхности и дедуплицируем в окне 3 секунд
@@ -3016,7 +3581,7 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
         if uid <= 0 or uid in excluded_uids or is_excluded_analytics_identity(uid):
             excluded_uids.add(uid)
             continue
-        db_u = db_users_by_id.get(uid) or {}
+        db_u = all_db_users_by_id.get(uid) or {}
         st_u = users_snapshot.get(uid) or {}
         if is_excluded_analytics_identity(
             uid,
@@ -3024,6 +3589,8 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
             db_u.get("role"),
         ):
             excluded_uids.add(uid)
+            continue
+        if cls_filter and uid not in db_users_by_id:
             continue
         ev_ts = float(ev.get("ts") or 0.0)
         nt, nk, nl = _normalize_analytics_event(ev.get("type") or "click", ev.get("key") or "", ev.get("label") or "")
@@ -3144,7 +3711,9 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
             | set(sb_hist_by_uid.keys())
             | {ev["user_id"] for ev in filtered_events}
         )
-        if uid not in excluded_uids and not is_excluded_analytics_identity(uid)
+        if uid not in excluded_uids
+        and not is_excluded_analytics_identity(uid)
+        and (not cls_filter or uid in db_users_by_id)
     }
 
     users_list: List[Dict[str, Any]] = []
@@ -3334,18 +3903,20 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
         for sb_ev in reversed(sb_hist_raw.get("events") or []):
             if len(recent_feed) >= 60:
                 break
-            if int(sb_ev.get("user_id") or 0) in excluded_uids:
+            sb_uid = int(sb_ev.get("user_id") or 0)
+            if sb_uid in excluded_uids or (cls_filter and sb_uid not in db_users_by_id):
                 continue
             ev_ts = float(sb_ev.get("ts") or 0.0)
             sb_raw_p = sb_ev.get("platform") or ""
             sb_surf = _normalize_analytics_platform(sb_raw_p) if sb_raw_p else "БД"
+            ev_u_name, ev_u_nick = _resolve_identity(sb_uid)
             recent_feed.append({
                 "ts": ev_ts,
                 "seconds_ago": max(0, int(now - ev_ts)) if ev_ts > 0 else 0,
                 "time": _fmt_local_dt(ev_ts),
                 "user_id": sb_ev["user_id"],
-                "name": sb_ev["name"],
-                "nick": sb_ev["nick"],
+                "name": ev_u_name or sb_ev["name"],
+                "nick": ev_u_nick or sb_ev["nick"],
                 "type": "db",
                 "key": sb_ev.get("kind") or "db",
                 "label": sb_ev.get("label") or "",
@@ -3367,8 +3938,8 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
     sb_hist_users = [
         {
             "user_id": u["user_id"],
-            "name": u["name"],
-            "nick": u["nick"],
+            "name": (_resolve_identity(int(u.get("user_id") or 0))[0] if u.get("user_id") else u["name"]),
+            "nick": (_resolve_identity(int(u.get("user_id") or 0))[1] if u.get("user_id") else u["nick"]),
             "last_seen": _fmt_local_dt(float(u.get("last_seen") or 0.0)),
             "last_platform": u.get("last_platform") or "",
             "last_action": u.get("last_action") or "",
@@ -3377,22 +3948,24 @@ def _collect_analytics_dataset() -> Dict[str, Any]:
         }
         for u in (sb_hist_raw.get("users_summary") or [])
         if int(u.get("user_id") or 0) not in excluded_uids
+        and (not cls_filter or int(u.get("user_id") or 0) in db_users_by_id)
     ]
     sb_hist_events = [
         {
             "time": _fmt_local_dt(float(ev.get("ts") or 0.0)),
             "user_id": ev["user_id"],
-            "name": ev["name"],
-            "nick": ev["nick"],
+            "name": (_resolve_identity(int(ev.get("user_id") or 0))[0] if ev.get("user_id") else ev["name"]),
+            "nick": (_resolve_identity(int(ev.get("user_id") or 0))[1] if ev.get("user_id") else ev["nick"]),
             "kind": ev.get("kind") or "action",
             "label": ev.get("label") or "",
             "platform": ev.get("platform") or "",
         }
         for ev in (sb_hist_raw.get("events") or [])
         if int(ev.get("user_id") or 0) not in excluded_uids
+        and (not cls_filter or int(ev.get("user_id") or 0) in db_users_by_id)
     ]
 
-    feedback_data = _collect_feedback_dataset(db_users_by_id=db_users_by_id)
+    feedback_data = _collect_feedback_dataset(db_users_by_id=all_db_users_by_id)
     surfaces_unique_counts = {k: len(v) for k, v in surface_unique_users.items()}
 
     return {
@@ -3590,10 +4163,10 @@ def _format_analytics_ai_txt(dataset: Dict[str, Any]) -> str:
 
 
 @app.get("/api/admin/analytics")
-def get_admin_analytics(request: Request, user_id: int = 0, admin_secret: Optional[str] = None):
+def get_admin_analytics(request: Request, user_id: int = 0, class_name: Optional[str] = None, admin_secret: Optional[str] = None):
     """Возвращает живую статистику посещений, кликов, учеников, ленту событий и отзывы для админ-панели."""
     _assert_admin_request(request, user_id=user_id, admin_secret=admin_secret)
-    dataset = _collect_analytics_dataset()
+    dataset = _collect_analytics_dataset(class_name=class_name)
     return {
         "status": "ok",
         "server_time": time.time(),
@@ -3608,10 +4181,16 @@ def get_admin_analytics(request: Request, user_id: int = 0, admin_secret: Option
 
 
 @app.get("/api/admin/analytics/export")
-def export_admin_analytics(request: Request, user_id: int = 0, format: str = "txt", admin_secret: Optional[str] = None):
+def export_admin_analytics(
+    request: Request,
+    user_id: int = 0,
+    format: str = "txt",
+    class_name: Optional[str] = None,
+    admin_secret: Optional[str] = None,
+):
     """Скачивание готового файла статистики (.txt для ИИ или .json) для анализа в нейросети."""
     _assert_admin_request(request, user_id=user_id, admin_secret=admin_secret)
-    dataset = _collect_analytics_dataset()
+    dataset = _collect_analytics_dataset(class_name=class_name)
     date_tag = datetime.now(_SCHOOL_TZ).strftime("%Y-%m-%d_%H-%M")
     fmt = (format or "txt").strip().lower()
     if fmt == "json":
@@ -3637,6 +4216,7 @@ def export_admin_analytics(request: Request, user_id: int = 0, format: str = "tx
 class AdminExportChatRequest(BaseModel):
     user_id: int
     format: str = "txt"
+    class_name: Optional[str] = None
     admin_secret: Optional[str] = None
 
 
@@ -3645,7 +4225,7 @@ async def send_analytics_to_chat(req: AdminExportChatRequest, request: Request):
     """Отправляет файл статистики напрямую в личный Telegram-чат администратора."""
     _assert_admin_request(request, user_id=req.user_id, admin_secret=req.admin_secret)
 
-    dataset = await asyncio.to_thread(_collect_analytics_dataset)
+    dataset = await asyncio.to_thread(_collect_analytics_dataset, class_name=req.class_name)
     date_tag = datetime.now(_SCHOOL_TZ).strftime("%Y-%m-%d_%H-%M")
     fmt = (req.format or "txt").strip().lower()
     if fmt == "json":
@@ -3976,8 +4556,8 @@ def _compute_user_quota(user_id: int, now: float) -> Dict[str, Any]:
 def _enrich_feedback_item(it: Dict[str, Any], db_users_by_id: Dict[int, Dict[str, Any]], now: float) -> Dict[str, Any]:
     uid = int(it["user_id"])
     u_info = db_users_by_id.get(uid) or {}
-    name = _clean_real_name(str(it.get("name") or "")) or _clean_real_name(str(u_info.get("full_name") or "")) or f"Ученик #{uid}"
-    nick = _clean_real_nick(str(it.get("nick") or "")) or _clean_real_nick(str(u_info.get("telegram_nick") or ""))
+    name = _clean_real_name(str(u_info.get("full_name") or "")) or _clean_real_name(str(it.get("name") or "")) or f"Ученик #{uid}"
+    nick = _clean_real_nick(str(u_info.get("telegram_nick") or "")) or _clean_real_nick(str(it.get("nick") or ""))
     cat = str(it.get("category") or "idea")
     st = str(it.get("status") or "new")
     created_at = float(it.get("created_at") or 0.0)

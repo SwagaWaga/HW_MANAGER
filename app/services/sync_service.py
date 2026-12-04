@@ -7,8 +7,8 @@ from typing import Optional, List, Dict, Any
 
 logger = logging.getLogger("sync_service")
 
-_ENDPOINT_URL = os.getenv("GLOBAL_SUPABASE_URL", "https://zgicgaticlyybpkrkahy.supabase.co")
-_ENDPOINT_KEY = os.getenv("GLOBAL_SUPABASE_KEY", "sb_publishable_nG3tmAktb8oinBWvWzApIQ_DRG3LOaB")
+_ENDPOINT_URL = os.getenv("GLOBAL_SUPABASE_URL", "").strip()
+_ENDPOINT_KEY = os.getenv("GLOBAL_SUPABASE_KEY", "").strip()
 _PROJECT_NAME = "HWManager_byTheKing"
 
 _sync_client = None
@@ -68,7 +68,9 @@ def _sync_user_sync(
     last_name: Optional[str] = None,
     full_name: Optional[str] = None,
     email: Optional[str] = None,
-    phone: Optional[str] = None
+    phone: Optional[str] = None,
+    telegram_nick: Optional[str] = None,
+    source: Optional[str] = None,
 ) -> bool:
     try:
         tg_id = int(telegram_id)
@@ -99,14 +101,19 @@ def _sync_user_sync(
         err_msg = str(insert_err).lower()
         if "23505" in err_msg or "duplicate key" in err_msg or "unique constraint" in err_msg:
             try:
-                res = client.table("global_users").select("id, projects").eq("telegram_id", tg_id).limit(1).execute()
+                res = client.table("global_users").select("id, first_name, last_name, projects").eq("telegram_id", tg_id).limit(1).execute()
                 if res.data and len(res.data) > 0:
                     existing = res.data[0]
+                    upd_payload: Dict[str, Any] = {}
                     existing_projects = existing.get("projects") or []
                     if _PROJECT_NAME not in existing_projects and len(existing_projects) < 20:
-                        client.table("global_users").update({
-                            "projects": list(existing_projects) + [_PROJECT_NAME]
-                        }).eq("id", existing["id"]).execute()
+                        upd_payload["projects"] = list(existing_projects) + [_PROJECT_NAME]
+                    if f_name and existing.get("first_name") != f_name:
+                        upd_payload["first_name"] = f_name
+                    if l_name is not None and l_name != existing.get("last_name") and l_name:
+                        upd_payload["last_name"] = l_name
+                    if upd_payload:
+                        client.table("global_users").update(upd_payload).eq("id", existing["id"]).execute()
                 return True
             except Exception:
                 return True
@@ -121,7 +128,9 @@ def sync_global_user(
     last_name: Optional[str] = None,
     full_name: Optional[str] = None,
     email: Optional[str] = None,
-    phone: Optional[str] = None
+    phone: Optional[str] = None,
+    telegram_nick: Optional[str] = None,
+    source: Optional[str] = None,
 ):
     try:
         loop = asyncio.get_running_loop()
@@ -133,7 +142,9 @@ def sync_global_user(
             last_name,
             full_name,
             email,
-            phone
+            phone,
+            telegram_nick,
+            source,
         )
     except RuntimeError:
         _thread_pool.submit(
@@ -143,5 +154,7 @@ def sync_global_user(
             last_name,
             full_name,
             email,
-            phone
+            phone,
+            telegram_nick,
+            source,
         )

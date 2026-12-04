@@ -240,9 +240,14 @@ def main() -> int:
         return 0
 
     sb_url = (os.getenv("SUPABASE_URL") or "").strip()
-    sb_key = (os.getenv("SUPABASE_KEY") or "").strip()
+    sb_key = (
+        os.getenv("SUPABASE_SERVICE_KEY")
+        or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        or os.getenv("SUPABASE_KEY")
+        or ""
+    ).strip()
     if not sb_url or not sb_key:
-        print("ERROR: SUPABASE_URL / SUPABASE_KEY are missing in .env (or pass --sqlite).", file=sys.stderr)
+        print("ERROR: SUPABASE_URL / SUPABASE_SERVICE_KEY (or SUPABASE_KEY) missing in .env (or pass --sqlite).", file=sys.stderr)
         return 1
 
     cnt = upsert_to_supabase(records, sb_url, sb_key)

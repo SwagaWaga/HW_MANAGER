@@ -8,9 +8,13 @@ services:
     envVars:
       - key: BOT_TOKEN
         sync: false
-      - key: WEB_APP_URL
+      - key: WEBAPP_URL
         sync: false
       - key: SUPABASE_URL
         sync: false
-      - key: SUPABASE_KEY
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: PHONE_HASH_SECRET
+        sync: false
+      - key: ADMIN_IDS
         sync: false
