@@ -42,7 +42,7 @@ def normalize_class_name(raw: Optional[str], default: str = "") -> str:
         if suffix:
             return f"{grade}-{letter} {suffix}"[:48]
         return f"{grade}-{letter}"
-    return s[:48]
+    return re.sub(r"[\u2010-\u2015\u2212]", "-", s)[:48]
 
 
 def _coerce_phone_text(raw_phone: Any) -> str:

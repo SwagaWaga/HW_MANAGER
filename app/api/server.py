@@ -8,6 +8,8 @@ try:
     from app.database.db import (
         mark_task_done,
         unmark_task_done,
+        mark_tasks_done_batch,
+        unmark_tasks_done_batch,
         get_pending_tasks,
         get_tasks_with_details,
         get_task_by_id,
@@ -81,6 +83,8 @@ except ImportError:
     from db import (
         mark_task_done,
         unmark_task_done,
+        mark_tasks_done_batch,
+        unmark_tasks_done_batch,
         get_pending_tasks,
         get_tasks_with_details,
         get_task_by_id,
@@ -1949,6 +1953,33 @@ def unmark_done(data: TaskDone, request: Request):
     unmark_task_done(data.task_id, uid)
     return {'status': 'ok'}
 
+
+class TaskBatchDone(BaseModel):
+    user_id: int
+    task_ids: List[int] = Field(..., min_length=1, max_length=200)
+
+
+def _execute_batch_completion(data: TaskBatchDone, request: Request, *, complete: bool) -> Dict[str, Any]:
+    uid, _, eff_class, is_adm = _resolve_verified_actor_and_class(request, data.user_id)
+    if not any(int(tid) > 0 for tid in data.task_ids):
+        raise HTTPException(status_code=400, detail="Invalid task_ids")
+    fn = mark_tasks_done_batch if complete else unmark_tasks_done_batch
+    try:
+        valid_ids = fn(data.task_ids, uid, allowed_class=eff_class, is_admin=is_adm)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    return {'status': 'ok', 'task_ids': valid_ids, 'count': len(valid_ids)}
+
+
+@app.post('/api/done/batch')
+def mark_done_batch(data: TaskBatchDone, request: Request):
+    return _execute_batch_completion(data, request, complete=True)
+
+
+@app.post('/api/undone/batch')
+def unmark_done_batch(data: TaskBatchDone, request: Request):
+    return _execute_batch_completion(data, request, complete=False)
+
 class TaskCreate(BaseModel):
     user_id: int
     subject: str = Field(..., max_length=50)
@@ -2716,8 +2747,9 @@ async def api_request_class_access(req: AccessRequestPayload, request: Request):
         raise HTTPException(status_code=400, detail="Выберите корректный класс")
 
     clean_name = re.sub(r"\s+", " ", (req.full_name or "").strip())[:120]
-    if len(clean_name) < 3:
-        raise HTTPException(status_code=400, detail="Введите настоящее имя и фамилию")
+    name_words = [w for w in clean_name.split(" ") if re.search(r"[A-Za-zА-Яа-яЁё\u0400-\u04FF]", w)]
+    if len(clean_name) < 3 or len(name_words) < 2:
+        raise HTTPException(status_code=400, detail="Укажите имя и фамилию")
 
     tg_nick = existing.get("telegram_nick") if isinstance(existing, dict) else None
     if auth_src == "tg_webapp":

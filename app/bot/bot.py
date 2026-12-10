@@ -2949,7 +2949,12 @@ async def handle_start(message: Message, command: CommandObject = None):
     ok, user_row, user_class, _ = _get_verified_user_and_class(message.from_user)
     if not ok:
         record_user_activity(message.from_user)
-        await _send_verification_gate(message)
+        note = (
+            "🌐 Чтобы войти через браузер или PWA, сначала подтвердите ваш класс — после этого напишите /web."
+            if start_arg == "web_login"
+            else ""
+        )
+        await _send_verification_gate(message, extra_note=note)
         return
 
     record_user_activity(message.from_user)

@@ -664,6 +664,90 @@ def unmark_task_done(task_id: int, user_id: int) -> bool:
     conn.close()
     return True
 
+
+def _filter_authorized_task_ids_sqlite(
+    cursor,
+    task_ids: List[int],
+    allowed_class: Optional[str] = None,
+    is_admin: bool = False,
+) -> List[int]:
+    clean_ids: List[int] = []
+    seen = set()
+    for raw in task_ids:
+        try:
+            tid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if tid > 0 and tid not in seen:
+            seen.add(tid)
+            clean_ids.append(tid)
+        if len(clean_ids) >= 200:
+            break
+    if not clean_ids:
+        return []
+
+    placeholders = ",".join("?" for _ in clean_ids)
+    cursor.execute(f"SELECT id, class_name FROM tasks WHERE id IN ({placeholders})", tuple(clean_ids))
+    rows = cursor.fetchall()
+    norm_cls = normalize_class_name(allowed_class, default="") if allowed_class else ""
+    valid_set = set()
+    for row_id, raw_cls in rows:
+        if not is_admin:
+            t_cls = normalize_class_name(raw_cls, default="")
+            if not t_cls or t_cls != norm_cls:
+                raise PermissionError("Нет доступа к заданиям другого класса")
+        valid_set.add(int(row_id))
+    return [tid for tid in clean_ids if tid in valid_set]
+
+
+def mark_tasks_done_batch(
+    task_ids: List[int],
+    user_id: int,
+    allowed_class: Optional[str] = None,
+    is_admin: bool = False,
+) -> List[int]:
+    if is_using_supabase():
+        return supabase_db.mark_tasks_done_batch(task_ids, user_id, allowed_class=allowed_class, is_admin=is_admin)
+
+    conn = sqlite3.connect(DB_NAME, timeout=15.0)
+    try:
+        cursor = conn.cursor()
+        valid_ids = _filter_authorized_task_ids_sqlite(cursor, task_ids, allowed_class=allowed_class, is_admin=is_admin)
+        if valid_ids:
+            cursor.executemany(
+                "INSERT OR IGNORE INTO user_completions (user_id, task_id) VALUES (?, ?)",
+                [(user_id, tid) for tid in valid_ids],
+            )
+            conn.commit()
+        return valid_ids
+    finally:
+        conn.close()
+
+
+def unmark_tasks_done_batch(
+    task_ids: List[int],
+    user_id: int,
+    allowed_class: Optional[str] = None,
+    is_admin: bool = False,
+) -> List[int]:
+    if is_using_supabase():
+        return supabase_db.unmark_tasks_done_batch(task_ids, user_id, allowed_class=allowed_class, is_admin=is_admin)
+
+    conn = sqlite3.connect(DB_NAME, timeout=15.0)
+    try:
+        cursor = conn.cursor()
+        valid_ids = _filter_authorized_task_ids_sqlite(cursor, task_ids, allowed_class=allowed_class, is_admin=is_admin)
+        if valid_ids:
+            placeholders = ",".join("?" for _ in valid_ids)
+            cursor.execute(
+                f"DELETE FROM user_completions WHERE user_id = ? AND task_id IN ({placeholders})",
+                (user_id, *valid_ids),
+            )
+            conn.commit()
+        return valid_ids
+    finally:
+        conn.close()
+
 _INTERNAL_MATERIAL_PREFIXES = (
     "[ANALYTICS_SNAPSHOT]",
     "[FEEDBACK_SNAPSHOT]",

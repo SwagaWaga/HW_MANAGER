@@ -328,6 +328,20 @@
       contain-intrinsic-size: auto 168px;
       contain: layout style paint;
     }
+
+    @keyframes auth-panel-reveal {
+      from {
+        opacity: 0;
+        transform: translateY(-6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .auth-panel-reveal {
+      animation: auth-panel-reveal 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
   </style>
 </head>
 <body class="px-3.5 sm:px-4 max-w-2xl mx-auto select-none transition-colors duration-200" style="padding-top: max(0.625rem, env(safe-area-inset-top)); padding-bottom: calc(6.25rem + env(safe-area-inset-bottom));">
@@ -515,6 +529,14 @@
       <button type="button" onclick="clearWorkloadDateFilter()" class="text-[11px] font-bold text-white hover:bg-white/30 px-2 py-0.5 rounded-full bg-white/20 shrink-0 flex items-center gap-1 active:scale-95">
         <span>Сбросить</span>
         <span>✕</span>
+      </button>
+    </div>
+
+    <!-- Контекстная строка массовой сдачи (видна при >= 2 невыполненных заданиях в фильтре) -->
+    <div id="tasks-bulk-bar" class="hidden mb-2 px-1 flex items-center justify-between gap-2 select-none">
+      <span id="tasks-bulk-remaining" class="text-[11.5px] font-semibold text-white/75 tabular-nums">Осталось: 0</span>
+      <button type="button" id="tasks-bulk-done-btn" data-sound-custom="1" onclick="markAllVisibleDone()" class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/[0.18] hover:bg-white/[0.28] dark:bg-white/[0.12] dark:hover:bg-white/[0.22] text-white border border-white/20 text-[11.5px] font-bold shadow-xs transition active:scale-95 tabular-nums">
+        <span id="tasks-bulk-done-label">✓ Сдать все (0)</span>
       </button>
     </div>
 
@@ -1952,7 +1974,7 @@
   </div>
 
   <!-- Плавающие уведомления (Toast) снизу над панелью действий — не перекрывают шапку и настройки -->
-  <div id="toast-container" class="fixed bottom-24 left-1/2 -translate-x-1/2 pointer-events-none flex flex-col items-center gap-2 max-w-[90vw]" style="z-index: 110;"></div>
+  <div id="toast-container" class="fixed bottom-24 left-1/2 -translate-x-1/2 w-max max-w-[92vw] pointer-events-none flex flex-col items-center gap-2" style="z-index: 110;"></div>
 
   <!-- Встроенная нативная камера WebApp для съемки страниц без переключения в галерею -->
   <div id="camera-modal" class="fixed inset-0 bg-black/95 hidden flex-col justify-between p-3 sm:p-5 select-none overflow-hidden" style="z-index: 95;">
@@ -2143,123 +2165,166 @@
   </div>
 
   <!-- ===== ЭКРАН АВТОРИЗАЦИИ И ВЕРИФИКАЦИИ ДОСТУПА ===== -->
-  <div id="auth-gate-overlay" class="fixed inset-0 z-[120] hidden items-center justify-center p-4 bg-[#09182c]/95 backdrop-blur-xl overflow-y-auto">
-    <div class="w-full max-w-md rounded-[28px] bg-white dark:bg-[#102642] text-slate-900 dark:text-white shadow-2xl border border-slate-200/80 dark:border-white/10 p-6 space-y-5 my-auto">
+  <div id="auth-gate-overlay" class="fixed inset-0 z-[120] hidden items-start sm:items-center justify-center p-3.5 sm:p-4 py-6 bg-[#09182c]/95 backdrop-blur-xl overflow-y-auto">
+    <div class="w-full max-w-md rounded-[28px] bg-white dark:bg-[#102642] text-slate-900 dark:text-white shadow-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden my-auto">
       <!-- Состояние загрузки / проверки сессии -->
-      <div id="auth-state-loading" class="text-center py-8 space-y-3">
-        <div class="w-10 h-10 mx-auto rounded-full border-[3px] border-[#2077cf]/25 border-t-[#2077cf] animate-spin"></div>
-        <h2 class="text-base font-extrabold">Проверка доступа...</h2>
-        <p class="text-xs text-slate-500 dark:text-sky-100/70">Подключаемся к школьному порталу</p>
+      <div id="auth-state-loading" class="text-center py-12 px-6 space-y-3">
+        <div class="w-11 h-11 mx-auto rounded-full border-[3px] border-[#2077cf]/25 border-t-[#2077cf] animate-spin"></div>
+        <h2 class="text-base font-extrabold">Подключаемся к порталу...</h2>
+        <p class="text-xs text-slate-500 dark:text-sky-100/70">Проверяем ваш доступ и класс</p>
       </div>
 
       <!-- Состояние входа через браузер / PWA -->
-      <div id="auth-state-weblogin" class="hidden space-y-4 text-center">
-        <div class="w-14 h-14 mx-auto rounded-2xl bg-[#2077cf]/15 text-[#2077cf] dark:text-sky-300 flex items-center justify-center">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-7 h-7"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <div id="auth-state-weblogin" class="hidden">
+        <!-- Понятная дружелюбная шапка -->
+        <div class="bg-gradient-to-b from-[#2d86d8] to-[#1e64ad] dark:from-[#164473] dark:to-[#0f2c4d] text-white px-6 pt-6 pb-5 text-center space-y-2.5">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-white/[0.16] backdrop-blur-sm border border-white/20 text-white flex items-center justify-center shadow-sm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-7 h-7"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h5"/></svg>
+          </div>
+          <div class="space-y-1">
+            <h2 class="text-[19px] font-extrabold tracking-tight leading-tight">Школьный ДЗ Портал</h2>
+            <p class="text-[12px] text-white/85 leading-relaxed">
+              Задания, расписание и фото конспектов вашего класса
+            </p>
+          </div>
         </div>
-        <div class="space-y-1.5">
-          <h2 class="text-lg font-extrabold tracking-tight">Школьный ДЗ Портал</h2>
-          <p class="text-xs text-slate-500 dark:text-sky-100/75 leading-relaxed">
-            Вход через браузер и PWA защищён одноразовой ссылкой из Telegram-бота. Анонимный доступ отключён.
-          </p>
-        </div>
 
-        <div id="auth-gate-error" class="hidden p-3 rounded-2xl bg-rose-500/12 border border-rose-500/25 text-rose-700 dark:text-rose-200 text-xs font-medium text-left"></div>
+        <div class="p-5 sm:p-6 space-y-3.5 text-left">
+          <div id="auth-gate-error" class="hidden p-3 rounded-2xl bg-rose-500/12 border border-rose-500/25 text-rose-700 dark:text-rose-200 text-xs font-medium leading-relaxed"></div>
 
-        <div class="space-y-2.5 pt-1">
-          <a id="auth-web-bot-link" href="https://t.me/my_hw_manager_bot?start=web_login" target="_blank" rel="noopener" class="w-full py-3.5 px-4 rounded-2xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#2077cf]/25 active:scale-[0.98] transition">
-            <span>🔑 Войти через Telegram-бота</span>
-          </a>
-
-          <div class="relative flex items-center py-0.5">
-            <div class="flex-grow border-t border-slate-200 dark:border-white/10"></div>
-            <span class="px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">или код для PWA / iPhone</span>
-            <div class="flex-grow border-t border-slate-200 dark:border-white/10"></div>
+          <!-- Шаг 1: Главный и самый быстрый вход через бота -->
+          <div class="p-4 rounded-2xl bg-[#eef6ff] dark:bg-sky-500/[0.12] border border-[#2077cf]/15 dark:border-sky-400/20 space-y-3">
+            <div class="flex items-start gap-2.5">
+              <span class="w-6 h-6 rounded-full bg-[#2077cf] text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">1</span>
+              <div class="min-w-0">
+                <h3 class="text-[13px] font-extrabold text-slate-900 dark:text-white leading-snug">Войти через Telegram-бота</h3>
+                <p class="text-[11.5px] text-slate-600 dark:text-sky-100/75 leading-relaxed mt-0.5">
+                  Нажмите кнопку — бот откроет чат и сразу пришлёт ссылку входа (если вы впервые, попросит указать класс).
+                </p>
+              </div>
+            </div>
+            <a id="auth-web-bot-link" href="https://t.me/my_hw_manager_bot?start=web_login" target="_blank" rel="noopener" class="w-full py-3 px-4 rounded-xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-xs sm:text-[13px] flex items-center justify-center gap-2 shadow-md shadow-[#2077cf]/25 active:scale-[0.98] transition">
+              <span>✈️ Открыть бота</span>
+              <span id="auth-web-bot-handle" class="opacity-90 font-semibold"></span>
+            </a>
           </div>
 
-          <div class="flex items-center gap-2">
-            <input id="auth-code-input" type="text" maxlength="256" autocomplete="one-time-code" autocapitalize="characters" placeholder="Код вида XXXX-XXXX" onkeydown="if(event.key==='Enter'){event.preventDefault();submitWebLoginCode();}" class="flex-1 min-w-0 bg-[#f4f7fc] dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2.5 text-xs font-mono font-bold tracking-wider uppercase text-slate-900 dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 outline-none focus:border-[#2077cf]" />
-            <button type="button" id="auth-code-submit-btn" onclick="submitWebLoginCode()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shrink-0 active:scale-95 transition">Войти</button>
+          <!-- Шаг 2: Вход по 8-значному коду -->
+          <div class="p-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08] space-y-2.5">
+            <div class="flex items-start gap-2.5">
+              <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">2</span>
+              <div class="min-w-0">
+                <h3 class="text-[13px] font-extrabold text-slate-900 dark:text-white leading-snug">Уже есть код из бота?</h3>
+                <p class="text-[11px] text-slate-500 dark:text-sky-100/65 leading-relaxed mt-0.5">
+                  Напишите <code class="font-mono font-bold text-[#2077cf] dark:text-sky-300">/web</code> боту <span id="auth-web-bot-username">@my_hw_manager_bot</span> и вставьте код ниже:
+                </p>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 pt-0.5">
+              <input id="auth-code-input" type="text" maxlength="256" autocomplete="one-time-code" autocapitalize="characters" placeholder="Например: AB12-CD34" onkeydown="if(event.key==='Enter'){event.preventDefault();submitWebLoginCode();}" class="flex-1 min-w-0 bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2.5 text-xs font-mono font-bold tracking-wider uppercase text-slate-900 dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 outline-none focus:border-[#2077cf]" />
+              <button type="button" id="auth-code-submit-btn" onclick="submitWebLoginCode()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shrink-0 active:scale-95 transition">Войти</button>
+            </div>
           </div>
 
-          <button type="button" onclick="syncUserInfo(true)" class="w-full py-2.5 px-4 rounded-2xl bg-[#f4f7fc] hover:bg-[#e8eff9] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-white font-semibold text-xs transition active:scale-[0.98]">
-            Я уже вошёл — обновить статус
+          <button type="button" onclick="syncUserInfo(true)" class="w-full py-2.5 px-4 rounded-xl bg-[#f4f7fc] hover:bg-[#e8eff9] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] text-slate-700 dark:text-white font-semibold text-xs transition active:scale-[0.98] flex items-center justify-center gap-1.5">
+            <span>🔄 Я уже подтвердил вход — проверить</span>
           </button>
-        </div>
 
-        <p class="text-[11px] text-slate-400 dark:text-sky-100/55 leading-relaxed">
-          Напишите <code class="font-mono font-bold text-[#2077cf] dark:text-sky-300">/web</code> боту <span id="auth-web-bot-username">@my_hw_manager_bot</span> — он выдаст ссылку и код. Устройство запомнится на 180 дней.
-        </p>
+          <details class="group rounded-xl bg-[#f4f7fc]/70 dark:bg-white/[0.04] px-3.5 py-2.5 text-[11px] text-slate-500 dark:text-sky-100/65">
+            <summary class="font-bold text-slate-700 dark:text-sky-100/85 cursor-pointer select-none list-none flex items-center justify-between">
+              <span>Впервые в портале? Как зайти за 30 секунд</span>
+              <span class="text-xs opacity-60 group-open:rotate-180 transition-transform">▾</span>
+            </summary>
+            <ol class="mt-2 space-y-1 list-decimal list-inside leading-relaxed">
+              <li>Нажмите <b>«Открыть бота»</b> и запустите его кнопкой Start.</li>
+              <li>Поделитесь номером телефона или подайте заявку в свой класс.</li>
+              <li>После доступа нажмите <b>/web</b> — мы запомним устройство на 180 дней.</li>
+            </ol>
+          </details>
+        </div>
       </div>
 
       <!-- Состояние верификации внутри Telegram Mini App / не подтверждён -->
-      <div id="auth-state-verify" class="hidden space-y-4">
-        <div class="text-center space-y-1.5">
-          <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-7 h-7"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-          </div>
-          <h2 class="text-lg font-extrabold tracking-tight">Подтверждение ученика</h2>
-          <p class="text-xs text-slate-500 dark:text-sky-100/75 leading-relaxed">
-            Поделитесь номером телефона из Telegram — портал автоматически откроет ваш класс по списку школы.
-          </p>
+      <div id="auth-state-verify" class="hidden">
+        <div id="auth-verify-header" class="bg-gradient-to-b from-[#2d86d8] to-[#1e64ad] dark:from-[#164473] dark:to-[#0f2c4d] text-white px-5 py-3.5 text-center">
+          <h2 id="auth-verify-title" class="text-[18px] font-extrabold tracking-tight leading-snug">Привет! Выбери свой класс</h2>
         </div>
 
-        <div id="auth-verify-error" class="hidden p-3 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-medium leading-relaxed"></div>
+        <div class="p-4 sm:p-5 space-y-3">
+          <div id="auth-verify-error" class="hidden p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-medium leading-snug"></div>
 
-        <!-- Ожидающая заявка -->
-        <div id="auth-verify-pending" class="hidden p-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.07] space-y-3 text-center">
-          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-bold">
-            <span>⏳ Заявка на рассмотрении</span>
+          <!-- Ожидающая заявка -->
+          <div id="auth-verify-pending" class="hidden py-4 px-2 sm:py-5 sm:px-3 space-y-3.5 text-center">
+            <div class="inline-flex items-center px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/25 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
+              На проверке
+            </div>
+            <div class="space-y-1.5">
+              <h2 id="auth-pending-title" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;" class="text-[19px] font-extrabold tracking-tight text-slate-900 dark:text-white leading-snug">Заявка в класс</h2>
+              <p id="auth-pending-name" class="hidden text-[14px] font-bold text-slate-900 dark:text-white leading-snug"></p>
+              <p id="auth-pending-subtitle" class="text-xs text-slate-500 dark:text-sky-100/75 leading-relaxed">Староста скоро подтвердит вход, бот пришлёт уведомление.</p>
+            </div>
+            <div class="space-y-2 pt-1">
+              <button type="button" id="auth-pending-refresh-btn" onclick="refreshPendingAccessStatus()" class="w-full py-2.5 px-4 rounded-xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-xs sm:text-[13px] transition active:scale-[0.98]">
+                Обновить статус
+              </button>
+              <button type="button" onclick="showFallbackFormFromPending()" class="w-full py-1.5 px-3 rounded-xl text-[11.5px] font-semibold text-slate-500 dark:text-sky-100/70 hover:text-slate-800 dark:hover:text-white transition">
+                Изменить класс или войти по номеру
+              </button>
+            </div>
           </div>
-          <p id="auth-pending-details" class="text-xs text-slate-700 dark:text-sky-100/85 font-semibold"></p>
-          <p class="text-[11px] text-slate-500 dark:text-sky-100/60">
-            Староста класса или администратор рассмотрит заявку и откроет вам доступ.
-          </p>
-          <div class="space-y-2 pt-1">
-            <button type="button" onclick="syncUserInfo(true)" class="w-full py-2.5 px-4 rounded-2xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-xs transition active:scale-[0.98]">
-              🔄 Обновить статус
+
+          <!-- Кнопки подтверждения и скрытая по умолчанию форма заявки -->
+          <div id="auth-verify-actions" class="space-y-2.5">
+            <!-- Главный блок сверху: вход по номеру -->
+            <div class="p-3.5 rounded-2xl bg-emerald-500/[0.09] dark:bg-emerald-500/[0.12] border border-emerald-500/25 space-y-2.5">
+              <div class="space-y-1">
+                <div class="text-[13px] font-extrabold text-slate-900 dark:text-white leading-snug">Вход по номеру</div>
+                <p class="text-[11.5px] text-slate-600 dark:text-sky-100/80 leading-snug">
+                  Если твой номер есть в списке школы, доступ откроется сразу
+                </p>
+              </div>
+              <button type="button" id="auth-share-phone-btn" onclick="startMiniAppPhoneVerification(false)" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-[13px] flex items-center justify-center shadow-md shadow-emerald-600/20 active:scale-[0.98] transition">
+                Поделиться номером
+              </button>
+
+              <a id="auth-bot-verify-link" href="https://t.me/my_hw_manager_bot?start=verify" target="_blank" rel="noopener" class="hidden w-full py-2.5 px-4 rounded-xl bg-[#2077cf]/12 hover:bg-[#2077cf]/20 text-[#145594] dark:text-sky-200 font-bold text-xs text-center transition">
+                Подтвердить номер в боте @my_hw_manager_bot
+              </a>
+            </div>
+
+            <!-- Аккуратная строка переключения для заявки без номера -->
+            <button type="button" id="auth-fallback-toggle-btn" onclick="toggleFallbackRequestForm()" aria-expanded="false" class="w-full py-2.5 px-3.5 rounded-xl bg-[#f4f7fc] hover:bg-[#e8eff9] dark:bg-white/[0.05] dark:hover:bg-white/[0.09] border border-slate-200/70 dark:border-white/10 text-xs flex items-center justify-center gap-1.5 transition active:scale-[0.99]">
+              <span class="text-slate-600 dark:text-sky-100/75 font-medium">Нет номера в списке?</span>
+              <span class="inline-flex items-center gap-1 font-bold text-[#2077cf] dark:text-sky-300"><span>Подать заявку</span><span id="auth-fallback-chevron" class="inline-block transition-transform duration-200">›</span></span>
             </button>
-            <button type="button" onclick="showFallbackFormFromPending()" class="w-full py-2 px-4 rounded-xl text-[11px] font-semibold text-slate-500 dark:text-sky-100/65 hover:text-slate-800 dark:hover:text-white transition">
-              Проверить номер или изменить заявку
-            </button>
-          </div>
-        </div>
 
-        <!-- Кнопки подтверждения и резервная форма -->
-        <div id="auth-verify-actions" class="space-y-3">
-          <button type="button" id="auth-share-phone-btn" onclick="startMiniAppPhoneVerification(false)" class="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 active:scale-[0.98] transition">
-            <span>📱 Подтвердить номер телефона</span>
-          </button>
-
-          <a id="auth-bot-verify-link" href="https://t.me/my_hw_manager_bot?start=verify" target="_blank" rel="noopener" class="hidden w-full py-3 px-4 rounded-2xl bg-[#2077cf]/12 hover:bg-[#2077cf]/20 text-[#145594] dark:text-sky-200 font-bold text-xs text-center transition">
-            🤖 Отправить контакт через бота @my_hw_manager_bot
-          </a>
-
-          <div class="relative flex items-center py-1">
-            <div class="flex-grow border-t border-slate-200 dark:border-white/10"></div>
-            <span class="px-3 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">или</span>
-            <div class="flex-grow border-t border-slate-200 dark:border-white/10"></div>
-          </div>
-
-          <button type="button" onclick="toggleFallbackRequestForm()" class="w-full py-2.5 px-4 rounded-2xl bg-[#f4f7fc] hover:bg-[#e8eff9] dark:bg-white/[0.08] dark:hover:bg-white/[0.13] text-slate-700 dark:text-white font-bold text-xs transition active:scale-[0.98]">
-            📝 Номера нет в списке? Подать заявку
-          </button>
-
-          <div id="auth-fallback-form" class="hidden p-4 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] space-y-3 border border-slate-200/70 dark:border-white/10">
-            <div>
-              <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-sky-100/60 mb-1">Ваш класс</label>
-              <select id="auth-req-class" onchange="onAuthClassSelectChange(this.value)" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#2077cf]"></select>
-              <div id="auth-req-class-custom-wrap" class="hidden mt-2">
-                <input id="auth-req-class-custom" type="text" maxlength="24" placeholder="Введите класс, например: 9-Б" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#2077cf]" />
+            <!-- Плавно раскрываемая форма заявки (скрыта по умолчанию) -->
+            <div id="auth-fallback-form" class="hidden p-3.5 rounded-2xl bg-[#f4f7fc] dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 space-y-2.5">
+              <div class="space-y-2">
+                <div>
+                  <label for="auth-req-class" class="block text-[11px] font-semibold text-slate-600 dark:text-sky-100/75 mb-1">Класс</label>
+                  <select id="auth-req-class" onchange="onAuthClassSelectChange(this.value)" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#2077cf]"></select>
+                  <p id="auth-req-class-hint" class="hidden mt-1 text-[11px] text-amber-700 dark:text-amber-300 font-semibold leading-tight">Выберите класс</p>
+                  <div id="auth-req-class-custom-wrap" class="hidden mt-1.5">
+                    <input id="auth-req-class-custom" type="text" maxlength="24" placeholder="Например: 9-Б" oninput="onAuthCustomClassInput()" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-[#2077cf]" />
+                  </div>
+                </div>
+                <div>
+                  <label for="auth-req-name" class="block text-[11px] font-semibold text-slate-600 dark:text-sky-100/75 mb-1">Имя и фамилия</label>
+                  <input id="auth-req-name" type="text" maxlength="120" placeholder="Например: Тимур Каримов" oninput="onAuthNameInput()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitAccessRequest();}" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-[#2077cf]" />
+                  <p id="auth-req-name-hint" class="hidden mt-1 text-[11px] text-amber-700 dark:text-amber-300 font-semibold leading-tight">Укажите имя и фамилию</p>
+                </div>
+              </div>
+              <div class="space-y-1.5 pt-0.5">
+                <button type="button" id="auth-req-submit-btn" onclick="submitAccessRequest()" class="w-full py-2.5 px-4 rounded-xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-xs sm:text-[13px] transition active:scale-[0.98]">
+                  Отправить заявку
+                </button>
+                <p class="text-[10.5px] text-center text-slate-500 dark:text-sky-100/60 leading-tight">
+                  Заявку подтвердит староста класса
+                </p>
               </div>
             </div>
-            <div>
-              <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-sky-100/60 mb-1">Имя и Фамилия</label>
-              <input id="auth-req-name" type="text" maxlength="120" placeholder="Например: Иван Петров" class="w-full bg-white dark:bg-[#0e223b] border border-slate-200 dark:border-white/15 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:border-[#2077cf]" />
-            </div>
-            <button type="button" id="auth-req-submit-btn" onclick="submitAccessRequest()" class="w-full py-2.5 px-4 rounded-xl bg-[#2077cf] hover:bg-[#1a66b5] text-white font-bold text-xs transition active:scale-[0.98]">
-              Отправить заявку в класс
-            </button>
           </div>
         </div>
       </div>
@@ -3721,29 +3786,55 @@
     // ========================================================
     // ПЛАВАЮЩИЕ УВЕДОМЛЕНИЯ (TOAST + ПОДСКАЗКИ ЗАГРУЗКИ)
     // ========================================================
-    function showToast(message, type = 'info', durationMs = 2400) {
+    function showToast(message, type = 'info', durationMs = 2400, actionOpts = null) {
       const container = document.getElementById('toast-container');
       if (!container) return;
       while (container.children.length >= 1) {
         container.firstChild.remove();
       }
       const toast = document.createElement('div');
+      const hasAction = Boolean(actionOpts && actionOpts.label && typeof actionOpts.onAction === 'function');
       const bgClass = type === 'success' ? 'bg-emerald-500 text-white shadow-emerald-500/30' : 
                       type === 'warning' ? 'bg-amber-500 text-slate-950 shadow-amber-500/30' : 
                       type === 'error' ? 'bg-rose-500 text-white shadow-rose-500/30' : 
                       'bg-slate-900/95 text-white border border-white/20 shadow-black/50';
-      toast.className = `${bgClass} px-4 py-2.5 rounded-2xl text-xs font-bold shadow-2xl transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto flex items-center gap-2`;
-      toast.innerHTML = escapeHtml(message);
-      container.appendChild(toast);
-      requestAnimationFrame(() => {
-        toast.classList.remove('translate-y-2', 'opacity-0');
-      });
-      setTimeout(() => {
+      toast.className = `${bgClass} px-4 py-2.5 rounded-2xl text-xs font-bold shadow-2xl transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto flex items-center ${hasAction ? 'justify-between gap-3 max-w-[min(92vw,360px)]' : 'gap-2'}`;
+      const msgSpan = document.createElement('span');
+      msgSpan.textContent = String(message || '');
+      toast.appendChild(msgSpan);
+
+      let dismissed = false;
+      const dismissToast = () => {
+        if (dismissed) return;
+        dismissed = true;
         toast.classList.add('translate-y-2', 'opacity-0');
         setTimeout(() => {
           if (toast.parentNode) toast.parentNode.removeChild(toast);
         }, 300);
-      }, durationMs);
+      };
+      const closeTimer = setTimeout(dismissToast, durationMs);
+
+      if (hasAction) {
+        const actBtn = document.createElement('button');
+        actBtn.type = 'button';
+        actBtn.className = 'px-2.5 py-1 rounded-full bg-white text-slate-900 hover:bg-white/90 font-extrabold text-[11px] shrink-0 active:scale-95 transition';
+        actBtn.textContent = String(actionOpts.label);
+        if (actionOpts.trackKey) {
+          actBtn.dataset.trackKey = String(actionOpts.trackKey);
+          actBtn.dataset.trackLabel = String(actionOpts.trackLabel || actionOpts.label);
+        }
+        actBtn.onclick = () => {
+          clearTimeout(closeTimer);
+          dismissToast();
+          actionOpts.onAction();
+        };
+        toast.appendChild(actBtn);
+      }
+
+      container.appendChild(toast);
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
     }
 
     function showDownloadHintToast({ title, hint = '', type = 'success', durationMs = 6500, actions = [] }) {
@@ -4696,6 +4787,10 @@
       return Boolean(myCls && (!tgt || myCls === tgt));
     }
 
+    function normalizeClassDisplay(cls) {
+      return String(cls || '').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim();
+    }
+
     function updateBotLinksUI() {
       const uname = getBotUsername();
       const setHref = (id, path) => {
@@ -4706,36 +4801,73 @@
       setHref('auth-web-bot-link', '?start=web_login');
       const webU = document.getElementById('auth-web-bot-username');
       if (webU) webU.textContent = `@${uname}`;
+      const webH = document.getElementById('auth-web-bot-handle');
+      if (webH) webH.textContent = `@${uname}`;
       const botVerify = document.getElementById('auth-bot-verify-link');
       if (botVerify) {
         botVerify.href = `https://t.me/${uname}?start=verify`;
-        botVerify.textContent = `🤖 Отправить контакт через бота @${uname}`;
+        botVerify.textContent = `Подтвердить номер в боте @${uname}`;
+      }
+    }
+
+    function _syncAuthClassSelectStyle(sel) {
+      if (!sel) return;
+      const empty = !String(sel.value || '').trim();
+      sel.classList.toggle('text-slate-400', empty);
+      sel.classList.toggle('dark:text-sky-100/50', empty);
+      sel.classList.toggle('text-slate-900', !empty);
+      sel.classList.toggle('dark:text-white', !empty);
+    }
+
+    function onAuthCustomClassInput() {
+      const clsCustomInp = document.getElementById('auth-req-class-custom');
+      const hint = document.getElementById('auth-req-class-hint');
+      if (clsCustomInp) {
+        clsCustomInp.classList.remove('border-amber-500', 'dark:border-amber-400');
+      }
+      if (hint && clsCustomInp && String(clsCustomInp.value || '').trim()) {
+        hint.classList.add('hidden');
       }
     }
 
     function onAuthClassSelectChange(val) {
+      const sel = document.getElementById('auth-req-class');
       const wrap = document.getElementById('auth-req-class-custom-wrap');
       const inp = document.getElementById('auth-req-class-custom');
+      const hint = document.getElementById('auth-req-class-hint');
+      _syncAuthClassSelectStyle(sel);
+      if (sel) sel.classList.remove('border-amber-500', 'dark:border-amber-400');
+      if (inp) inp.classList.remove('border-amber-500', 'dark:border-amber-400');
+      if (hint) hint.classList.add('hidden');
       if (!wrap) return;
       const showCustom = (val === '__custom__');
       wrap.classList.toggle('hidden', !showCustom);
       if (showCustom && inp) inp.focus();
     }
 
-    function populateAuthClassOptions() {
+    function populateAuthClassOptions(preserveCurrent = true) {
       const sel = document.getElementById('auth-req-class');
       if (!sel) return;
-      const list = Array.isArray(availableClasses) ? availableClasses.filter(Boolean) : [];
-      const prev = sel.value;
-      const opts = list.map((cls) => `<option value="${escapeHtml(cls)}">${escapeHtml(cls)}</option>`);
+      const seen = new Set();
+      const list = [];
+      (Array.isArray(availableClasses) ? availableClasses : []).forEach((cls) => {
+        const norm = normalizeClassDisplay(cls);
+        if (norm && !seen.has(norm)) {
+          seen.add(norm);
+          list.push(norm);
+        }
+      });
+      const prev = preserveCurrent ? (normalizeClassDisplay(sel.value) || sel.value) : '';
+      const opts = ['<option value="" disabled>Выберите класс</option>'];
+      list.forEach((cls) => {
+        opts.push(`<option value="${escapeHtml(cls)}">${escapeHtml(cls)}</option>`);
+      });
       opts.push('<option value="__custom__">Другой класс (ввести вручную)...</option>');
       sel.innerHTML = opts.join('');
       if (prev && (list.includes(prev) || prev === '__custom__')) {
         sel.value = prev;
-      } else if (list.length > 0) {
-        sel.value = list[0];
       } else {
-        sel.value = '__custom__';
+        sel.value = '';
       }
       onAuthClassSelectChange(sel.value);
     }
@@ -4870,6 +5002,86 @@
       }
     }
 
+    let _pendingPollTimer = null;
+    let _pendingManualEditMode = false;
+    let _authNameSubmitAttempted = false;
+
+    function countFullNameWords(raw) {
+      return String(raw || '')
+        .trim()
+        .split(/\s+/)
+        .filter((w) => /[A-Za-zА-Яа-яЁё\u0400-\u04FF]/.test(w))
+        .length;
+    }
+
+    function isFullNameTwoWordsValid(raw) {
+      const trimmed = String(raw || '').trim();
+      return trimmed.length >= 3 && countFullNameWords(trimmed) >= 2;
+    }
+
+    function syncAuthNameValidationUI(forceAttempt = false) {
+      const inp = document.getElementById('auth-req-name');
+      const hint = document.getElementById('auth-req-name-hint');
+      if (!inp) return true;
+      if (forceAttempt) _authNameSubmitAttempted = true;
+      const val = String(inp.value || '').trim();
+      const valid = isFullNameTwoWordsValid(val);
+      const showError = Boolean(_authNameSubmitAttempted && !valid);
+      if (hint) {
+        hint.classList.toggle('hidden', !showError);
+      }
+      inp.classList.toggle('border-amber-500', showError);
+      inp.classList.toggle('dark:border-amber-400', showError);
+      return valid;
+    }
+
+    function onAuthNameInput() {
+      const inp = document.getElementById('auth-req-name');
+      if (inp) inp.dataset.userEdited = '1';
+      return syncAuthNameValidationUI(false);
+    }
+
+    function updatePendingPollTimer() {
+      const shouldPoll = Boolean(
+        userAuthenticated &&
+        !userVerified &&
+        pendingAccessRequest &&
+        pendingAccessRequest.status === 'pending' &&
+        !document.hidden
+      );
+      if (shouldPoll && !_pendingPollTimer) {
+        _pendingPollTimer = setInterval(() => {
+          if (document.hidden || userVerified || !pendingAccessRequest) {
+            updatePendingPollTimer();
+            return;
+          }
+          if (typeof syncUserInfo === 'function') syncUserInfo(true);
+        }, 10000);
+      } else if (!shouldPoll && _pendingPollTimer) {
+        clearInterval(_pendingPollTimer);
+        _pendingPollTimer = null;
+      }
+    }
+
+    async function refreshPendingAccessStatus() {
+      const btn = document.getElementById('auth-pending-refresh-btn');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Проверка...';
+      }
+      try {
+        await syncUserInfo(true);
+        if (!userVerified && pendingAccessRequest) {
+          showToast('Заявка ещё на проверке', 'info');
+        }
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Обновить статус';
+        }
+      }
+    }
+
     function showAuthGate(mode = 'loading', customError = '') {
       const nav = document.getElementById('bottom-nav');
       if (nav) nav.classList.add('hidden');
@@ -4891,13 +5103,13 @@
       if (webErr) {
         let msg = customError;
         if (!msg && (bootAuthError === 'invalid_token' || bootAuthError === 'expired')) {
-          msg = 'Одноразовая ссылка или код недействительны или истекли. Запросите /web в боте.';
+          msg = 'Срок действия ссылки или кода истёк. Нажмите «Открыть бота» выше или отправьте ему /web.';
         } else if (!msg && bootAuthError === 'missing') {
-          msg = 'В ссылке отсутствует токен входа. Запросите новую команду /web в боте.';
+          msg = 'В ссылке не хватает ключа входа. Нажмите «Открыть бота» выше, чтобы получить новую.';
         } else if (!msg && (bootAuthError === 'not_verified' || bootAuthError === 'unverified')) {
-          msg = 'Сначала подтвердите номер телефона или получите одобрение заявки в боте.';
+          msg = 'Сначала подтвердите свой класс в Telegram-боте (кнопка ниже), а затем нажмите /web.';
         } else if (!msg && bootAuthError === 'server') {
-          msg = 'Не удалось создать сессию на сервере. Попробуйте запросить /web ещё раз.';
+          msg = 'Не удалось создать сессию. Попробуйте запросить /web в боте ещё раз.';
         }
         webErr.textContent = msg || '';
         webErr.classList.toggle('hidden', !msg);
@@ -4905,23 +5117,47 @@
 
       if (mode === 'verify') {
         populateAuthClassOptions();
-        const nameInp = document.getElementById('auth-req-name');
-        if (nameInp && !nameInp.value && userName && userName !== 'Ученик') {
-          nameInp.value = userName;
+        const titleEl = document.getElementById('auth-verify-title');
+        if (titleEl) {
+          const first = (userName && userName !== 'Ученик' && !String(userName).startsWith('ID '))
+            ? String(userName).trim().split(/\s+/)[0]
+            : '';
+          titleEl.textContent = first ? `Привет, ${first}! Выбери свой класс` : 'Привет! Выбери свой класс';
         }
+        const nameInp = document.getElementById('auth-req-name');
+        if (nameInp && nameInp.dataset.userEdited !== '1' && !nameInp.value) {
+          if (userName && userName !== 'Ученик' && !String(userName).startsWith('ID ') && isFullNameTwoWordsValid(userName)) {
+            nameInp.value = userName.trim();
+          }
+        }
+        syncAuthNameValidationUI(false);
 
+        const headerEl = document.getElementById('auth-verify-header');
         const pendingEl = document.getElementById('auth-verify-pending');
         const actionsEl = document.getElementById('auth-verify-actions');
-        const detailsEl = document.getElementById('auth-pending-details');
-        if (pendingAccessRequest && pendingEl && actionsEl) {
-          pendingEl.classList.remove('hidden');
-          actionsEl.classList.add('hidden');
-          if (detailsEl) {
-            detailsEl.textContent = `Класс: ${pendingAccessRequest.requested_class || '—'} · ${pendingAccessRequest.full_name || ''}`;
+        const pendingTitleEl = document.getElementById('auth-pending-title');
+        const pendingNameEl = document.getElementById('auth-pending-name');
+        const pendingSubEl = document.getElementById('auth-pending-subtitle');
+        const showPending = Boolean(pendingAccessRequest && !_pendingManualEditMode);
+
+        if (headerEl) headerEl.classList.toggle('hidden', showPending);
+        if (pendingEl && actionsEl) {
+          pendingEl.classList.toggle('hidden', !showPending);
+          actionsEl.classList.toggle('hidden', showPending);
+          if (showPending) {
+            const reqCls = normalizeClassDisplay(pendingAccessRequest.requested_class || '');
+            const reqName = String(pendingAccessRequest.full_name || '').trim();
+            if (pendingTitleEl) {
+              pendingTitleEl.textContent = reqCls ? `Заявка в ${reqCls}` : 'Заявка на проверке';
+            }
+            if (pendingNameEl) {
+              pendingNameEl.textContent = reqName;
+              pendingNameEl.classList.toggle('hidden', !reqName);
+            }
+            if (pendingSubEl) {
+              pendingSubEl.textContent = 'Староста скоро подтвердит вход, бот пришлёт уведомление.';
+            }
           }
-        } else if (pendingEl && actionsEl) {
-          pendingEl.classList.add('hidden');
-          actionsEl.classList.remove('hidden');
         }
 
         const errEl = document.getElementById('auth-verify-error');
@@ -4936,9 +5172,14 @@
         if (shareBtn) shareBtn.classList.toggle('hidden', !hasWebAppContact || !phoneVerificationEnabled);
         if (botLink) botLink.classList.toggle('hidden', hasWebAppContact && phoneVerificationEnabled);
       }
+
+      updatePendingPollTimer();
     }
 
     function hideAuthGate() {
+      _pendingManualEditMode = false;
+      _authNameSubmitAttempted = false;
+      updatePendingPollTimer();
       const overlay = document.getElementById('auth-gate-overlay');
       if (overlay) {
         overlay.classList.add('hidden');
@@ -4950,19 +5191,52 @@
 
     function toggleFallbackRequestForm(forceOpen = null) {
       const form = document.getElementById('auth-fallback-form');
+      const toggleBtn = document.getElementById('auth-fallback-toggle-btn');
+      const chevron = document.getElementById('auth-fallback-chevron');
       if (!form) return;
-      populateAuthClassOptions();
-      if (forceOpen === true) form.classList.remove('hidden');
-      else if (forceOpen === false) form.classList.add('hidden');
-      else form.classList.toggle('hidden');
+      populateAuthClassOptions(true);
+      const willOpen = forceOpen === true ? true : (forceOpen === false ? false : form.classList.contains('hidden'));
+      form.classList.toggle('hidden', !willOpen);
+      form.classList.toggle('auth-panel-reveal', willOpen);
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (chevron) chevron.style.transform = willOpen ? 'rotate(90deg)' : '';
+      syncAuthNameValidationUI(false);
+      if (willOpen) {
+        try { form.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+      }
     }
 
     function showFallbackFormFromPending() {
+      _pendingManualEditMode = true;
+      const headerEl = document.getElementById('auth-verify-header');
       const pendingEl = document.getElementById('auth-verify-pending');
       const actionsEl = document.getElementById('auth-verify-actions');
+      if (headerEl) headerEl.classList.remove('hidden');
       if (pendingEl) pendingEl.classList.add('hidden');
       if (actionsEl) actionsEl.classList.remove('hidden');
+      populateAuthClassOptions();
+      if (pendingAccessRequest) {
+        const clsSel = document.getElementById('auth-req-class');
+        const clsCustomInp = document.getElementById('auth-req-class-custom');
+        const normCls = normalizeClassDisplay(pendingAccessRequest.requested_class || '');
+        if (clsSel && normCls) {
+          const hasOpt = Array.from(clsSel.options || []).some((o) => o.value === normCls);
+          if (hasOpt) {
+            clsSel.value = normCls;
+            onAuthClassSelectChange(normCls);
+          } else {
+            clsSel.value = '__custom__';
+            onAuthClassSelectChange('__custom__');
+            if (clsCustomInp) clsCustomInp.value = normCls;
+          }
+        }
+        const nameInp = document.getElementById('auth-req-name');
+        if (nameInp && nameInp.dataset.userEdited !== '1' && !nameInp.value && isFullNameTwoWordsValid(pendingAccessRequest.full_name)) {
+          nameInp.value = String(pendingAccessRequest.full_name).trim();
+        }
+      }
       toggleFallbackRequestForm(true);
+      updatePendingPollTimer();
     }
 
     function startMiniAppPhoneVerification(bindOnly = false) {
@@ -5017,14 +5291,15 @@
           if (data.status === 'ok') {
             userVerified = Boolean(data.is_verified && data.class_name);
             userHasPhone = true;
-            if (data.class_name) userClassName = data.class_name;
+            if (data.class_name) userClassName = normalizeClassDisplay(data.class_name);
             if (data.media_token) hwMediaToken = data.media_token;
             pendingAccessRequest = null;
+            _pendingManualEditMode = false;
             saveVerifiedProfileCache();
             hideAuthGate();
             updateClassContextUI();
             if (typeof populateSettingsProfile === 'function') populateSettingsProfile();
-            showToast(bindOnly ? '📱 Номер телефона привязан!' : `✅ Доступ открыт (${userClassName})!`, 'success');
+            showToast(bindOnly ? 'Номер телефона привязан!' : `Доступ открыт (${userClassName})!`, 'success');
             if (!bindOnly) {
               if (typeof loadTasks === 'function') loadTasks();
               if (typeof loadLeaderboard === 'function') loadLeaderboard(true);
@@ -5034,7 +5309,7 @@
             if (bindOnly) {
               showToast('Номер не найден в списке школы, текущий доступ сохранён', 'warning');
             } else {
-              showAuthGate('verify', 'Номер не найден в списке школы. Подайте заявку ниже и выберите свой класс.');
+              showAuthGate('verify', 'Номер не найден в списке школы. Выбери класс ниже и отправь заявку.');
               toggleFallbackRequestForm(true);
             }
           }
@@ -5048,19 +5323,35 @@
     async function submitAccessRequest() {
       const clsSel = document.getElementById('auth-req-class');
       const clsCustomInp = document.getElementById('auth-req-class-custom');
+      const clsHint = document.getElementById('auth-req-class-hint');
       const nameInp = document.getElementById('auth-req-name');
       const btn = document.getElementById('auth-req-submit-btn');
       const errEl = document.getElementById('auth-verify-error');
       const rawSel = (clsSel?.value || '').trim();
-      const requestedClass = rawSel === '__custom__' ? (clsCustomInp?.value || '').trim() : rawSel;
-      const fullName = (nameInp?.value || '').trim();
+      const requestedClass = normalizeClassDisplay(rawSel === '__custom__' ? (clsCustomInp?.value || '') : rawSel);
+      const fullName = String(nameInp?.value || '').replace(/\s+/g, ' ').trim();
 
       if (errEl) errEl.classList.add('hidden');
-      if (!requestedClass || fullName.length < 2) {
-        if (errEl) {
-          errEl.textContent = 'Укажите класс и ваши настоящие Имя и Фамилию (минимум 2 символа).';
-          errEl.classList.remove('hidden');
+      const classValid = Boolean(requestedClass);
+      const nameValid = syncAuthNameValidationUI(true);
+
+      if (!classValid) {
+        if (clsHint) {
+          clsHint.textContent = rawSel === '__custom__' ? 'Введите ваш класс' : 'Выберите класс';
+          clsHint.classList.remove('hidden');
         }
+        if (rawSel === '__custom__' && clsCustomInp) {
+          clsCustomInp.classList.add('border-amber-500', 'dark:border-amber-400');
+          clsCustomInp.focus();
+        } else if (clsSel) {
+          clsSel.classList.add('border-amber-500', 'dark:border-amber-400');
+          clsSel.focus();
+        }
+        return;
+      }
+
+      if (!nameValid) {
+        if (nameInp) nameInp.focus();
         return;
       }
 
@@ -5078,9 +5369,11 @@
         if (!res.ok) {
           throw new Error(data.detail || `Ошибка ${res.status}`);
         }
+        _pendingManualEditMode = false;
+        _authNameSubmitAttempted = false;
         pendingAccessRequest = data.pending_request || { requested_class: requestedClass, full_name: fullName, status: 'pending' };
         showAuthGate('verify');
-        showToast('Заявка отправлена! Ожидайте одобрения.', 'success');
+        showToast('Заявка отправлена!', 'success');
       } catch (err) {
         if (errEl) {
           errEl.textContent = err?.message || 'Не удалось отправить заявку';
@@ -5089,7 +5382,7 @@
       } finally {
         if (btn) {
           btn.disabled = false;
-          btn.textContent = 'Отправить заявку в класс';
+          btn.textContent = 'Отправить заявку';
         }
       }
     }
@@ -5701,6 +5994,7 @@
         else tbOverdue.classList.add('hidden');
       }
       updateDiscussionsBadge();
+      return { percent, doneThisWeek, totalWeek, pendingCount };
     }
 
     // ========================================================
@@ -6316,42 +6610,174 @@
       `;
     }
 
+    let _activeBulkDonePromise = Promise.resolve();
+
+    function getFilteredPendingTasksContext() {
+      const todayStr = getISODate(0);
+      const tomorrowStr = getISODate(1);
+      const pendingAll = getPendingTasksList();
+      if (tasksByDateMap.size === 0 && pendingAll.length > 0) rebuildTasksDateMap();
+
+      let baseFiltered = pendingAll;
+      if (selectedWorkloadDate) {
+        baseFiltered = tasksByDateMap.get(selectedWorkloadDate) || [];
+      } else if (currentFilter === 'today') {
+        baseFiltered = tasksByDateMap.get(todayStr) || [];
+      } else if (currentFilter === 'tomorrow') {
+        baseFiltered = tasksByDateMap.get(tomorrowStr) || [];
+      } else if (currentFilter === 'overdue') {
+        baseFiltered = pendingAll.filter(t => (t.due_date || '').trim() < todayStr);
+      }
+
+      const filtered = (selectedSubjectFilter === 'all')
+        ? [...baseFiltered]
+        : baseFiltered.filter(t => String(t.subject || 'Другое').trim() === selectedSubjectFilter);
+
+      filtered.sort((a, b) => {
+        const da = (a.due_date || '9999-99-99').trim();
+        const db = (b.due_date || '9999-99-99').trim();
+        const cmpDate = da.localeCompare(db);
+        if (cmpDate !== 0) return cmpDate;
+        return Number(a.id || 0) - Number(b.id || 0);
+      });
+
+      return { todayStr, tomorrowStr, pendingAll, baseFiltered, filtered };
+    }
+
+    function updateTasksBulkBar(filtered) {
+      const bar = document.getElementById('tasks-bulk-bar');
+      const remEl = document.getElementById('tasks-bulk-remaining');
+      const labelEl = document.getElementById('tasks-bulk-done-label');
+      if (!bar) return;
+      const count = Array.isArray(filtered) ? filtered.length : 0;
+      if (count < 2) {
+        bar.classList.add('hidden');
+        return;
+      }
+      if (remEl) remEl.textContent = `Осталось: ${count}`;
+      if (labelEl) labelEl.textContent = `✓ Сдать все (${count})`;
+      bar.classList.remove('hidden');
+    }
+
+    async function undoBulkDone(taskIds) {
+      const cleanIds = Array.from(new Set((taskIds || []).map(Number).filter(id => id > 0)));
+      if (cleanIds.length === 0) return;
+      const idSet = new Set(cleanIds);
+      const count = cleanIds.length;
+
+      soundFx.playTap?.();
+      triggerHaptic?.('light');
+
+      (allTasks || []).forEach((t) => {
+        if (idSet.has(Number(t.id))) t.completed = false;
+      });
+
+      const todayStr = getISODate(0);
+      const doneToday = Math.max(0, parseInt(localStorage.getItem('hw_done_' + todayStr) || '0', 10) - count);
+      localStorage.setItem('hw_done_' + todayStr, doneToday);
+      const { weekKey } = getWeekInfo();
+      const doneWeek = Math.max(0, parseInt(localStorage.getItem('hw_done_week_' + weekKey) || '0', 10) - count);
+      localStorage.setItem('hw_done_week_' + weekKey, doneWeek);
+      try {
+        localStorage.setItem(getTasksCacheKey(), JSON.stringify(allTasks));
+      } catch (e) {}
+
+      updateProgressBar();
+      renderTasks();
+      renderWorkloadRibbon();
+      showToast(`Возвращено ${count} ${formatPlural(count, 'задание', 'задания', 'заданий')}`, 'info', 2200);
+
+      const prevPromise = _activeBulkDonePromise;
+      const undoPromise = (async () => {
+        try { await prevPromise; } catch (e) {}
+        await fetch('/api/undone/batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task_ids: cleanIds, user_id: userId })
+        });
+      })().catch((err) => {
+        console.error('Error in undoBulkDone:', err);
+      });
+      _activeBulkDonePromise = undoPromise;
+    }
+
+    async function markAllVisibleDone() {
+      const { filtered } = getFilteredPendingTasksContext();
+      if (!Array.isArray(filtered) || filtered.length < 2) return;
+      const taskIds = Array.from(new Set(filtered.map(t => Number(t.id)).filter(id => id > 0)));
+      if (taskIds.length < 2) return;
+      const idSet = new Set(taskIds);
+      const count = taskIds.length;
+
+      (allTasks || []).forEach((t) => {
+        if (idSet.has(Number(t.id))) t.completed = true;
+      });
+      const todayStr = getISODate(0);
+      const doneToday = parseInt(localStorage.getItem('hw_done_' + todayStr) || '0', 10);
+      localStorage.setItem('hw_done_' + todayStr, doneToday + count);
+      const { weekKey } = getWeekInfo();
+      const doneWeek = parseInt(localStorage.getItem('hw_done_week_' + weekKey) || '0', 10);
+      localStorage.setItem('hw_done_week_' + weekKey, doneWeek + count);
+      try {
+        localStorage.setItem(getTasksCacheKey(), JSON.stringify(allTasks));
+      } catch (e) {}
+
+      const prog = updateProgressBar();
+      renderTasks();
+      renderWorkloadRibbon();
+
+      const reachedFull = Boolean(prog && prog.percent === 100);
+      if (reachedFull || (typeof isNewYearHolidaySeason === 'function' && isNewYearHolidaySeason())) {
+        soundFx.playHolidayBell();
+      } else {
+        soundFx.playSuccess();
+      }
+      if (tg?.HapticFeedback) {
+        tg.HapticFeedback.notificationOccurred('success');
+      }
+
+      const prevPromise = _activeBulkDonePromise;
+      const bulkPromise = (async () => {
+        try { await prevPromise; } catch (e) {}
+        const res = await fetch('/api/done/batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task_ids: taskIds, user_id: userId })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      })().catch((err) => {
+        console.error('Error in markAllVisibleDone:', err);
+      });
+      _activeBulkDonePromise = bulkPromise;
+
+      let undoClicked = false;
+      showToast(
+        `Сдано ${count} ${formatPlural(count, 'задание', 'задания', 'заданий')}`,
+        'success',
+        5000,
+        {
+          label: 'Отменить',
+          trackKey: 'undo_bulk_done',
+          trackLabel: 'Отменил массовую сдачу',
+          onAction: () => {
+            if (undoClicked) return;
+            undoClicked = true;
+            undoBulkDone(taskIds);
+          }
+        }
+      );
+    }
+
     function renderTasks() {
       const container = document.getElementById('tasks-container');
       if (!container) return;
 
       try {
-        const todayStr = getISODate(0);
-        const tomorrowStr = getISODate(1);
-        const pendingAll = getPendingTasksList();
+        const { todayStr, tomorrowStr, pendingAll, baseFiltered, filtered } = getFilteredPendingTasksContext();
         const completedAll = getCompletedTasksList();
 
-        if (tasksByDateMap.size === 0 && pendingAll.length > 0) rebuildTasksDateMap();
-
-        let baseFiltered = pendingAll;
-        if (selectedWorkloadDate) {
-          baseFiltered = tasksByDateMap.get(selectedWorkloadDate) || [];
-        } else if (currentFilter === 'today') {
-          baseFiltered = tasksByDateMap.get(todayStr) || [];
-        } else if (currentFilter === 'tomorrow') {
-          baseFiltered = tasksByDateMap.get(tomorrowStr) || [];
-        } else if (currentFilter === 'overdue') {
-          baseFiltered = pendingAll.filter(t => (t.due_date || '').trim() < todayStr);
-        }
-
         updateSubjectFilterUI(baseFiltered);
-
-        let filtered = (selectedSubjectFilter === 'all')
-          ? [...baseFiltered]
-          : baseFiltered.filter(t => String(t.subject || 'Другое').trim() === selectedSubjectFilter);
-
-        filtered.sort((a, b) => {
-          const da = (a.due_date || '9999-99-99').trim();
-          const db = (b.due_date || '9999-99-99').trim();
-          const cmpDate = da.localeCompare(db);
-          if (cmpDate !== 0) return cmpDate;
-          return Number(a.id || 0) - Number(b.id || 0);
-        });
+        updateTasksBulkBar(filtered);
 
         const completedFiltered = (selectedSubjectFilter === 'all')
           ? completedAll
@@ -8815,11 +9241,11 @@
         renderWorkloadRibbon();
         _consumePendingDeepLinkChat();
       } catch (err) {
-        console.error("Error in loadTasks:", err);
         if (err?.authBlocked || err?.status === 401 || err?.status === 403) {
           syncUserInfo(true);
           return;
         }
+        console.error("Error in loadTasks:", err);
         if (!isInitialSync && allTasks.length === 0 && container) {
           container.innerHTML = `
             <div class="text-center py-12 px-4 rounded-[24px] glossy-card text-slate-500 dark:text-slate-400 text-sm max-w-sm mx-auto shadow-sm">
@@ -8841,118 +9267,165 @@
     }, { passive: true });
 
     // Синхронизация данных профиля, верификации и класса
+    let _syncUserInFlight = null;
+
     async function syncUserInfo(force = false) {
-      try {
-        const syncKey = `hw_user_synced_${userId || 0}`;
-        const roleKey = `hw_user_role_${userId || 0}`;
-        const cachedRole = userId > 0 ? sessionStorage.getItem(roleKey) : '';
-        if (cachedRole) userRole = cachedRole;
+      if (_syncUserInFlight) {
+        if (!force) return _syncUserInFlight;
+        try { await _syncUserInFlight; } catch (e) {}
+      }
+      const runSync = (async () => {
+        try {
+          const syncKey = `hw_user_synced_${userId || 0}`;
+          const roleKey = `hw_user_role_${userId || 0}`;
+          const cachedRole = userId > 0 ? sessionStorage.getItem(roleKey) : '';
+          if (cachedRole) userRole = cachedRole;
 
-        const lastSync = parseInt(sessionStorage.getItem(syncKey) || '0', 10);
-        if (!force && userVerified && hwMediaToken && lastSync && (Date.now() - lastSync < 600000)) {
-          updateClassContextUI();
-          return;
-        }
-
-        const cleanSyncNick = (userNick && !userNick.startsWith('@ученик')) ? userNick : null;
-        const cleanSyncName = (userName && userName !== 'Ученик' && !String(userName).startsWith('ID ')) ? userName : null;
-        const res = await fetch('/api/user/sync', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            user_id: userId || 0,
-            telegram_nick: cleanSyncNick,
-            full_name: cleanSyncName
-          })
-        });
-        if (!res.ok) {
-          if (res.status === 401 || res.status === 403) {
-            clearVerifiedProfileCache(true);
-            userAuthenticated = false;
-            userVerified = false;
-            allTasks = [];
-            showAuthGate(tg && tg.initData ? 'verify' : 'weblogin');
+          const lastSync = parseInt(sessionStorage.getItem(syncKey) || '0', 10);
+          if (!force && userVerified && hwMediaToken && lastSync && (Date.now() - lastSync < 600000)) {
+            updateClassContextUI();
+            if (typeof updatePendingPollTimer === 'function') updatePendingPollTimer();
+            return;
           }
-          return;
-        }
-        const data = await res.json();
-        if (Array.isArray(data?.available_classes)) {
-          availableClasses = data.available_classes;
-        }
-        if (data?.bot_username) {
-          botUsername = String(data.bot_username).trim().replace(/^@+/, '') || 'my_hw_manager_bot';
-          updateBotLinksUI();
-        }
-        if (typeof data?.phone_verification_enabled === 'boolean') {
-          phoneVerificationEnabled = data.phone_verification_enabled;
-        }
 
-        if (!data?.authenticated) {
-          clearVerifiedProfileCache(true);
-          userId = Number(tgUser?.id || 0);
-          userClassName = '';
-          userAuthenticated = Boolean(userId > 0);
-          userVerified = false;
-          userHasPhone = false;
-          pendingAccessRequest = null;
-          allTasks = [];
+          const cleanSyncNick = (userNick && !userNick.startsWith('@ученик')) ? userNick : null;
+          const cleanSyncName = (userName && userName !== 'Ученик' && !String(userName).startsWith('ID ')) ? userName : null;
+          const res = await fetch('/api/user/sync', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              user_id: userId || 0,
+              telegram_nick: cleanSyncNick,
+              full_name: cleanSyncName
+            })
+          });
+          if (!res.ok) {
+            if (res.status === 401 || res.status === 403) {
+              clearVerifiedProfileCache(true);
+              userAuthenticated = false;
+              userVerified = false;
+              pendingAccessRequest = null;
+              _pendingManualEditMode = false;
+              allTasks = [];
+              showAuthGate(tg && tg.initData ? 'verify' : 'weblogin');
+            }
+            return;
+          }
+          const data = await res.json();
+          const prevClassesSig = Array.isArray(availableClasses) ? availableClasses.join('|') : '';
+          if (Array.isArray(data?.available_classes)) {
+            availableClasses = data.available_classes;
+          }
+          if (data?.bot_username) {
+            botUsername = String(data.bot_username).trim().replace(/^@+/, '') || 'my_hw_manager_bot';
+            updateBotLinksUI();
+          }
+          if (typeof data?.phone_verification_enabled === 'boolean') {
+            phoneVerificationEnabled = data.phone_verification_enabled;
+          }
+
+          if (!data?.authenticated) {
+            clearVerifiedProfileCache(true);
+            userId = Number(tgUser?.id || 0);
+            userClassName = '';
+            userAuthenticated = Boolean(userId > 0);
+            userVerified = false;
+            userHasPhone = false;
+            pendingAccessRequest = null;
+            _pendingManualEditMode = false;
+            allTasks = [];
+            updateClassContextUI();
+            renderTasks?.();
+            showAuthGate(userId > 0 ? 'verify' : 'weblogin');
+            return;
+          }
+
+          const prevVerified = userVerified;
+          const prevClass = userClassName;
+          const prevMediaTok = hwMediaToken;
+          const hadPendingBefore = Boolean(!prevVerified && pendingAccessRequest);
+
+          userAuthenticated = true;
+          userId = Number(data.user_id || userId || 0);
+          if (data.role) userRole = data.role;
+          if (data.full_name) userName = data.full_name;
+          if ('telegram_nick' in data) {
+            userNick = data.telegram_nick || (tgUser?.first_name ? `@${tgUser.first_name}` : `ID ${userId}`);
+          }
+          userVerified = Boolean(data.is_verified);
+          userHasPhone = Boolean(data.has_phone);
+          userClassName = data.class_name ? normalizeClassDisplay(data.class_name) : '';
+          pendingAccessRequest = data.pending_request || null;
+          if (typeof data.media_token === 'string') hwMediaToken = data.media_token;
+
+          if (userId > 0) {
+            sessionStorage.setItem(`hw_user_role_${userId}`, userRole);
+            sessionStorage.setItem(`hw_user_synced_${userId}`, String(Date.now()));
+          }
+
+          if (!userVerified) {
+            clearVerifiedProfileCache();
+            allTasks = [];
+            updateClassContextUI();
+            renderTasks?.();
+
+            if (!pendingAccessRequest && hadPendingBefore) {
+              _pendingManualEditMode = false;
+              showAuthGate('verify', 'Заявка отклонена или устарела — выбери класс снова или подтверди по номеру.');
+              return;
+            }
+            if (pendingAccessRequest && _pendingManualEditMode) {
+              updatePendingPollTimer();
+              return;
+            }
+
+            const verifyEl = document.getElementById('auth-state-verify');
+            const alreadyVisible = Boolean(verifyEl && !verifyEl.classList.contains('hidden'));
+            const nextClassesSig = Array.isArray(availableClasses) ? availableClasses.join('|') : '';
+            if (alreadyVisible && !pendingAccessRequest && !hadPendingBefore && prevClassesSig === nextClassesSig) {
+              updatePendingPollTimer();
+              return;
+            }
+            showAuthGate('verify');
+            return;
+          }
+
+          _pendingManualEditMode = false;
+          hideAuthGate();
+          saveVerifiedProfileCache();
           updateClassContextUI();
-          renderTasks?.();
-          showAuthGate(userId > 0 ? 'verify' : 'weblogin');
-          return;
-        }
+          if (typeof populateSettingsProfile === 'function') populateSettingsProfile();
+          if (!prevVerified) {
+            showToast(`Доступ открыт (${userClassName || 'класс подтверждён'})!`, 'success');
+          }
 
-        const prevVerified = userVerified;
-        const prevClass = userClassName;
-        const prevMediaTok = hwMediaToken;
-
-        userAuthenticated = true;
-        userId = Number(data.user_id || userId || 0);
-        if (data.role) userRole = data.role;
-        if (data.full_name) userName = data.full_name;
-        if ('telegram_nick' in data) {
-          userNick = data.telegram_nick || (tgUser?.first_name ? `@${tgUser.first_name}` : `ID ${userId}`);
+          const needLoad = (!prevVerified || prevClass !== userClassName || !tasksSyncedFromServer);
+          if (needLoad) {
+            const warmed = hydrateTasksFromCache();
+            loadTasks({ initial: warmed });
+            loadLeaderboard?.();
+            loadClassSchedule?.();
+            restoreDraftState?.();
+            if (typeof initAnalyticsTracker === 'function') initAnalyticsTracker();
+          } else if (prevMediaTok !== hwMediaToken && typeof renderTasks === 'function') {
+            renderTasks();
+          }
+        } catch(e) {
+          if (!userAuthenticated || !userVerified) {
+            const verifyEl = document.getElementById('auth-state-verify');
+            if (!verifyEl || verifyEl.classList.contains('hidden')) {
+              showAuthGate(tg && tg.initData ? 'verify' : 'weblogin');
+            } else {
+              updatePendingPollTimer();
+            }
+          }
         }
-        userVerified = Boolean(data.is_verified);
-        userHasPhone = Boolean(data.has_phone);
-        userClassName = data.class_name ? String(data.class_name) : '';
-        pendingAccessRequest = data.pending_request || null;
-        if (typeof data.media_token === 'string') hwMediaToken = data.media_token;
-
-        if (userId > 0) {
-          sessionStorage.setItem(`hw_user_role_${userId}`, userRole);
-          sessionStorage.setItem(`hw_user_synced_${userId}`, String(Date.now()));
-        }
-
-        if (!userVerified) {
-          clearVerifiedProfileCache();
-          allTasks = [];
-          updateClassContextUI();
-          renderTasks?.();
-          showAuthGate('verify');
-          return;
-        }
-
-        hideAuthGate();
-        saveVerifiedProfileCache();
-        updateClassContextUI();
-        if (typeof populateSettingsProfile === 'function') populateSettingsProfile();
-
-        const needLoad = (!prevVerified || prevClass !== userClassName || !tasksSyncedFromServer);
-        if (needLoad) {
-          const warmed = hydrateTasksFromCache();
-          loadTasks({ initial: warmed });
-          loadLeaderboard?.();
-          loadClassSchedule?.();
-          restoreDraftState?.();
-          if (typeof initAnalyticsTracker === 'function') initAnalyticsTracker();
-        } else if (prevMediaTok !== hwMediaToken && typeof renderTasks === 'function') {
-          renderTasks();
-        }
-      } catch(e) {
-        if (!userAuthenticated || !userVerified) {
-          showAuthGate(tg && tg.initData ? 'verify' : 'weblogin');
-        }
+      })();
+      _syncUserInFlight = runSync;
+      try {
+        await runSync;
+      } finally {
+        if (_syncUserInFlight === runSync) _syncUserInFlight = null;
       }
     }
 
@@ -11466,7 +11939,7 @@
       } catch (e) {}
     }
 
-    const CLIENT_APP_VERSION = 'v1.0.38';
+    const CLIENT_APP_VERSION = 'v1.0.41';
 
     function registerPwaServiceWorker() {
       if (!('serviceWorker' in navigator)) {
@@ -11679,6 +12152,7 @@
       'photo-share-btn': ['share_material', 'Поделился файлом'],
       'discussions-open-btn': ['open_discussions', 'Обсуждения Д/З'],
       'completed-section-toggle': ['toggle_completed', 'Показал/скрыл сданные Д/З'],
+      'tasks-bulk-done-btn': ['bulk_done', 'Сдал все Д/З в фильтре'],
       'main-feedback-open-btn': ['open_feedback', 'Открыл форму отзывов'],
       'settings-open-feedback-btn': ['open_feedback', 'Открыл форму отзывов']
     };
@@ -13179,10 +13653,16 @@
     registerPwaServiceWorker();
     handlePwaLaunchAction();
     let _lastTasksResumeSyncMs = Date.now();
+    let _lastAuthResumeSyncMs = 0;
     const syncAppOnResume = () => {
+      if (typeof updatePendingPollTimer === 'function') updatePendingPollTimer();
       if (document.hidden) return;
       if (!userAuthenticated || !userVerified || userId <= 0) {
-        if (typeof syncUserInfo === 'function') syncUserInfo(true);
+        const now = Date.now();
+        if ((now - _lastAuthResumeSyncMs) >= 1200 && typeof syncUserInfo === 'function') {
+          _lastAuthResumeSyncMs = now;
+          syncUserInfo(true);
+        }
         return;
       }
       syncCommentReadStateFromServer(false);

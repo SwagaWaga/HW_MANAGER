@@ -707,6 +707,95 @@ def unmark_task_done(task_id: int, user_id: int) -> bool:
         logger.error(f"Error in Supabase unmark_task_done: {e}")
         return False
 
+
+def _filter_authorized_task_ids_supabase(
+    client,
+    task_ids: List[int],
+    allowed_class: Optional[str] = None,
+    is_admin: bool = False,
+) -> List[int]:
+    clean_ids: List[int] = []
+    seen = set()
+    for raw in task_ids:
+        try:
+            tid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if tid > 0 and tid not in seen:
+            seen.add(tid)
+            clean_ids.append(tid)
+        if len(clean_ids) >= 200:
+            break
+    if not clean_ids:
+        return []
+
+    res = client.table("tasks").select("id, class_name").in_("id", clean_ids).execute()
+    rows = res.data or []
+    norm_cls = normalize_class_name(allowed_class, default="") if allowed_class else ""
+    valid_set = set()
+    for row in rows:
+        tid = int(row.get("id") or 0)
+        if tid <= 0:
+            continue
+        if not is_admin:
+            t_cls = normalize_class_name(row.get("class_name"), default="")
+            if not t_cls or t_cls != norm_cls:
+                raise PermissionError("Нет доступа к заданиям другого класса")
+        valid_set.add(tid)
+    return [tid for tid in clean_ids if tid in valid_set]
+
+
+def mark_tasks_done_batch(
+    task_ids: List[int],
+    user_id: int,
+    allowed_class: Optional[str] = None,
+    is_admin: bool = False,
+) -> List[int]:
+    client = get_supabase_client()
+    if not client:
+        return []
+    valid_ids = _filter_authorized_task_ids_supabase(client, task_ids, allowed_class=allowed_class, is_admin=is_admin)
+    if not valid_ids:
+        return []
+    try:
+        _ensure_user_exists(user_id)
+        payload = [{"user_id": user_id, "task_id": tid} for tid in valid_ids]
+        client.table("user_completions").upsert(payload, on_conflict="user_id,task_id").execute()
+        with _CACHE_LOCK:
+            entry = _COMPLETIONS_CACHE.get(user_id)
+            if entry is not None:
+                entry["ids"].update(valid_ids)
+                entry["ts"] = time.monotonic()
+        return valid_ids
+    except Exception as e:
+        logger.error(f"Error in Supabase mark_tasks_done_batch: {e}")
+        return []
+
+
+def unmark_tasks_done_batch(
+    task_ids: List[int],
+    user_id: int,
+    allowed_class: Optional[str] = None,
+    is_admin: bool = False,
+) -> List[int]:
+    client = get_supabase_client()
+    if not client:
+        return []
+    valid_ids = _filter_authorized_task_ids_supabase(client, task_ids, allowed_class=allowed_class, is_admin=is_admin)
+    if not valid_ids:
+        return []
+    try:
+        client.table("user_completions").delete().eq("user_id", user_id).in_("task_id", valid_ids).execute()
+        with _CACHE_LOCK:
+            entry = _COMPLETIONS_CACHE.get(user_id)
+            if entry is not None:
+                entry["ids"].difference_update(valid_ids)
+                entry["ts"] = time.monotonic()
+        return valid_ids
+    except Exception as e:
+        logger.error(f"Error in Supabase unmark_tasks_done_batch: {e}")
+        return []
+
 _INTERNAL_MATERIAL_PREFIXES = (
     "[ANALYTICS_SNAPSHOT]",
     "[FEEDBACK_SNAPSHOT]",
